@@ -2,20 +2,9 @@
 
 This repository contains the vhmodels package. Its goal is to unify access to multiple deep learning models developed at Helmholtz Munich.
 
-## Core concept
-
-Each model lives in its own directory with its implementation, metadata, and
-runtime dependencies. `vhmodels` executes it in either a per-model Conda
-environment or an Apptainer container, or as a Ray actor on Slurm or Kubernetes
-(experimental). Every model also has an image on GHCR
-([docs/images.md](docs/images.md)).
-
-Metadata and resource locations are declared in `model.json` and
-`manifests/<variant>.json` ([docs/manifest.md](docs/manifest.md)).
-
-All models and their variants are listed in the
-[model catalog](vhmodels/models/README.md), which `vh-checker catalog`
-generates from the manifests and the Hugging Face model cards.
+Each model lives in its own folder with its code, metadata and dependencies,
+and runs in its own environment. The [model catalog](vhmodels/models/README.md)
+lists all models and their variants.
 
 ## Installation
 
@@ -25,115 +14,38 @@ cd vhmodels
 pip install -e ".[cli]"
 ```
 
-For Conda execution, install [Miniforge](https://conda-forge.org/download/). For
-Apptainer execution, install Apptainer on Linux/HPC or Lima on macOS
-(`brew install lima`); `vhmodels` manages the Lima VM automatically. You do not
-need to install uv on the host.
-
-## CLI usage
-
-### List available models
-
-```bash
-vh-checker list
-```
-
-### Update the model catalog
-
-```bash
-vh-checker catalog
-```
-
-This rebuilds the [model catalog](vhmodels/models/README.md) from the manifests
-and the Hugging Face model cards. Run it after adding a model, changing a
-manifest or editing a model card, and commit the result.
-
-### Create a Conda environment
-
-```bash
-vh-checker create-env <model_name>
-```
-
-Example:
-
-```bash
-vh-checker create-env dinobloom
-```
-
-### Create an Apptainer image
-
-```bash
-vh-checker create-apptainer-image <model_name>
-```
-
-By default this creates `vhmodels-<model_name>.sif` in the current directory. Run a model from that image with e.g.:
+## Usage
 
 ```python
 import vhmodels
 
-model = vhmodels.load_model(
-    project="dinobloom", model="s", runtime="apptainer"
-)
+with vhmodels.load_model(project="dinobloom", model="s") as model:
+    first = model.embed(input="example_data/DinoBloom/001.bmp")
+    second = model.embed(input="other.bmp")  # reuses the loaded model
 ```
 
-Pass `image_path="/path/to/image.sif"` to `load_model` when the image is stored
-elsewhere. The CLI equivalent is
-`vh-checker run ... --runtime apptainer --image-path /path/to/image.sif`.
-Set `APPTAINER_NV=1` when running directly on an NVIDIA Linux/HPC host to expose
-its GPU to the container. The Lima path on macOS is CPU-only.
+- `project` is the model and `model` its variant, as listed in the [catalog](vhmodels/models/README.md) or by `vh-checker list`.
+- The model loads on the first `embed()` and stays loaded until the `with` block ends or `model.close()` is called.
+- From the shell: `vh-checker run <project> '<input as JSON>' [--runtime ...]`.
 
-### Ray runtime (experimental)
+## Runtimes
 
-`runtime="ray"` runs the model as a Ray actor in its Apptainer image or in a
-per-model uv venv, both built from the model's `runtimes.uv` spec; on
-Kubernetes, in its GHCR image running as a Ray worker pod
-([k8s/README.md](k8s/README.md)). It needs a Python 3.11 driver environment
-with `vhmodels[ray]` (and uv for venvs):
+`load_model(..., runtime=...)` chooses where the model runs:
 
-```bash
-uv venv --managed-python --python 3.11 .venv
-uv pip install --python .venv/bin/python -e ".[cli,ray]"
-.venv/bin/vh-checker create-ray-env hyformer
-```
+| `runtime` | Install | Prepare a model | Runs on |
+| --- | --- | --- | --- |
+| `"conda"` (default) | [Miniforge](https://conda-forge.org/download/) | `vh-checker create-env <project>` | Linux; some models on macOS |
+| `"apptainer"` | Apptainer; on macOS `brew install lima` | `vh-checker create-apptainer-image <project>`, or [pull the image](slurm/README.md#images) | Linux, HPC; macOS on CPU |
+| `"ray"` | [docs/ray.md](docs/ray.md) | [docs/ray.md](docs/ray.md) | Slurm, Kubernetes (experimental) |
 
-```python
-model = vhmodels.load_model(
-    project="hyformer", model="hyformer_molecules_8M", runtime="ray"
-)
-```
-
-See [docs/ray.md](docs/ray.md) for details, Slurm usage and HTTP serving with
-Ray Serve.
-
-### Model lifetime
-
-Both Conda- and Apptainer-backed models start one worker lazily on their first
-`embed()` call. The model is loaded once in that worker and reused by later
-calls on the same model object. Conda uses a local process; Apptainer uses a
-background instance. Call `model.close()` when finished, or use the model as a
-context manager; remaining workers are also stopped when Python exits normally.
-
-Abrupt termination may leave an Apptainer instance behind; inspect with
-`apptainer instance list` and stop it with `apptainer instance stop <name>`.
-Apptainer bind mounts are fixed when the instance starts, so set
-`APPTAINER_BINDPATH` before the first `embed()` when inputs live outside
-Apptainer's default host mounts. Rebuild images created with an older version of
-`vhmodels`, since the persistent worker is installed by the image template.
-
-```python
-with vhmodels.load_model(
-    project="dinobloom", model="s"
-) as model:
-    first = model.embed(input="first.bmp")
-    second = model.embed(input="second.bmp")  # reuses the loaded model
-```
+- **Apptainer** uses `vhmodels-<project>.sif` in the current directory; pass `image_path=` for another one. Set `APPTAINER_NV=1` to use an NVIDIA GPU. Inputs outside Apptainer's default mounts need `APPTAINER_BINDPATH`, set before the first `embed()`.
+- **Images.** Every model has an image on GHCR, `ghcr.io/helmholtzai-consultants-munich/vhmodels-<project>`, tagged `ray` (from the `ray` branch).
 
 ## Examples
 
-Each script under [`examples/`](examples/) loads one model on its example input
-from [`example_data/`](example_data/). Create the model's Conda environment or
-Apptainer image first. Every script also works as `INFERENCE_SCRIPT` in the
-[HPC job submission guide](slurm/README.md).
+Each script under [`examples/`](examples/) runs one model on its input from
+[`example_data/`](example_data/). Prepare the model's runtime first. Every
+script also works as `INFERENCE_SCRIPT` in the [Slurm jobs](slurm/README.md).
 
 | Model | Script |
 | --- | --- |
@@ -141,7 +53,7 @@ Apptainer image first. Every script also works as `INFERENCE_SCRIPT` in the
 | H-Optimus-0 | [`examples/hoptimus0.py`](examples/hoptimus0.py) |
 | Hyformer | [`examples/hyformer.py`](examples/hyformer.py) |
 | MolE | [`examples/mole.py`](examples/mole.py) |
-| Nicheformer | [`test.py`](test.py) |
+| Nicheformer | [`examples/nicheformer.py`](examples/nicheformer.py) |
 | ProtTrans | [`examples/prottrans.py`](examples/prottrans.py) |
 | Two models on Ray | [`examples/ray/two_models.py`](examples/ray/two_models.py) |
 
@@ -154,7 +66,8 @@ Apptainer image first. Every script also works as `INFERENCE_SCRIPT` in the
   must match the table.
 
 ## Adding models
-If you want to add your own model to `vhmodels`, please follow our [contribution guideline](docs/model_contribution.md).
+
+To add your own model, follow the [contribution guide](docs/model_contribution.md).
 
 ## Installing AI skills
 
@@ -167,34 +80,3 @@ For more details:
 - [claude code](https://code.claude.com/docs/en/skills)
 - [cursor](https://cursor.com/docs/skills)
 - [codex](https://developers.openai.com/codex/skills)
-
-## Folder structure
-
-```text
-vhmodels
-├───.claude-plugin              # AI skills plugin metadata
-├───.github                     # CI: tests and per-model OCI images
-├───docs                        # Manifest, contribution, Ray and image docs
-├───example_data                # Example inputs per model
-├───examples                    # Inference scripts; ray/ for the Ray runtime
-├───k8s                         # Kubernetes: Ray head, model workers, Serve config
-├───skills                      # AI agent skills
-├───slurm                       # Slurm jobs: shared image jobs, apptainer/, ray/
-├───tests                       # Unit and integration tests
-└───vhmodels
-    ├───envs                    # Apptainer template and OCI Dockerfile
-    ├───models                  # One folder per model + manifest registry
-    │   ├───DinoBloom           # model.json, manifests/, model.py, deps
-    │   ├───HOptimus0
-    │   ├───Hyformer
-    │   ├───MolE
-    │   ├───Nicheformer
-    │   ├───ProtTrans
-    │   ├───registry.py         # Discovers and resolves manifests
-    │   ├───schema.py           # Pydantic manifest schema
-    │   ├───source_resolver.py  # Manifest sources to local paths
-    │   └───discovery.py        # Dependency-free class lookup
-    ├───utils                   # Shared helpers
-    ├───vh_checker              # CLI, base model, Conda/Apptainer runtimes
-    └───vh_ray                  # Ray runtime
-```

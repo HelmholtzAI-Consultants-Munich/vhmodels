@@ -193,6 +193,13 @@ and run the command again. -->
 
 """
 
+INPUT_TYPES = {
+    "sequences": "`list[str]`",
+    "file": "`str` path",
+    "images": "`str` image or folder path, or `list[str]` of paths",
+    "named_files": "`dict` of `str` paths with exactly the model's `keys`",
+}
+
 
 def _cell(value):
     return str(value).replace("|", "\\|").replace("\n", " ")
@@ -254,6 +261,26 @@ def render(models):
                 ]
             )
         )
+
+    lines += [
+        "",
+        "## Input types",
+        "",
+        "The `input` of `embed` and `predict` must match the model's input type. "
+        "Other shapes fail with `ValueError` (HTTP 422 on Ray Serve) before the "
+        "model runs.",
+        "",
+        _row(["Type", "Accepts", "Models"]),
+        _row(["---"] * 3),
+    ]
+    for name, accepts in INPUT_TYPES.items():
+        users = [
+            model.name
+            for model in models
+            if model.manifest.implementation.input is not None
+            and model.manifest.implementation.input.type == name
+        ]
+        lines.append(_row([f"`{name}`", accepts, ", ".join(users) or "—"]))
 
     for model in models:
         manifest = model.manifest

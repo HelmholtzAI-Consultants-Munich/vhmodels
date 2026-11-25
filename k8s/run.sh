@@ -88,23 +88,11 @@ EOF
             REQUEST=(-H 'Content-Type: application/json' -d '{"input": ["CCO", "c1ccccc1O"]}')
             ;;
         nicheformer)
-            # No script in examples/: the call of the repository's test.py.
-            FILES=(example_data/Nicheformer/xenium_mean_script.npy
+            FILES=(examples/nicheformer.py example_data/Nicheformer/xenium_mean_script.npy
                 example_data/Nicheformer/preprocessed/Xenium_Preview_Human_Non_diseased_Lung_With_Add_on_FFPE_outs_sample-1000.h5ad)
-            read -r -d '' SCRIPT <<EOF || true
-import vhmodels
-
-with vhmodels.load_model(project="nicheformer", runtime="ray") as model:
-    embeddings = model.embed(
-        input={"technology_mean": "${FILES[0]}", "data": "${FILES[1]}"},
-        batch_size=4,
-        max_cells=4,
-    )
-print(len(embeddings), "embeddings of dimension", len(embeddings[0]))
-EOF
-            JOB='python job.py'
+            JOB='python examples/nicheformer.py'
             ROUTE=/nicheformer/embed/files
-            REQUEST=(-F "technology_mean=@$ROOT/${FILES[0]}" -F "data=@$ROOT/${FILES[1]}"
+            REQUEST=(-F "technology_mean=@$ROOT/${FILES[1]}" -F "data=@$ROOT/${FILES[2]}"
                 -F 'kwargs={"max_cells": 4}')
             ;;
         prottrans)

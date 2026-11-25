@@ -2,7 +2,7 @@
 
 Runs the [Ray runtime](../docs/ray.md) on Kubernetes, in namespace `chc`: a
 Ray head pod and, per model, a Ray worker pod started from the model's
-[image](../docs/images.md). Scripts and Serve configs are the same as on
+[image](../README.md#runtimes). Scripts and Serve configs are the same as on
 Slurm.
 
 The Ray and Serve ports have no authentication; reach them only through
@@ -38,14 +38,12 @@ k8s/
 brew install kubectl int128/kubelogin/kubelogin
 export KUBECONFIG=<path to the namespace's kubeconfig>
 kubectl auth whoami
-
-uv venv --managed-python --python 3.11 .venv
-uv pip install --python .venv/bin/python -e ".[cli,ray]"
 ```
 
 Put the `export` in `~/.zshrc`; `kubectl auth whoami` opens the browser login.
-The `.venv` has the cluster's Ray version (2.59.0); use `.venv/bin/ray` for
-`ray` commands.
+Create the driver env `.venv` with the first two commands of the
+[Ray setup](../docs/ray.md#setup). It has the cluster's Ray version; use
+`.venv/bin/ray` for `ray` commands.
 
 **H-Optimus-0:** accept its conditions on
 <https://huggingface.co/bioptimus/H-optimus-0> and create a token of type Read
@@ -94,21 +92,15 @@ kubectl -n chc apply -f k8s/serve.yaml -f k8s/head.yaml -f k8s/models/mole.yaml
 kubectl -n chc port-forward svc/vhmodels-head 8265:8265 8000:8000
 ```
 
-Then, in another terminal:
+Then, in another terminal, use [Ray Serve](../docs/ray.md#ray-serve) with
+Serve URL `localhost:8000`, and Ray Jobs with `--address http://localhost:8265`:
 
 ```bash
 curl -F input=@example_data/MolE/examples_molecules.tsv localhost:8000/mole/predict/files
-curl -F input=@example_data/DinoBloom/001.bmp localhost:8000/dinobloom/embed/files
-curl -H 'Content-Type: application/json' -d '{"input": ["PRTEINO", "SEQWENCE"]}' localhost:8000/prottrans/embed
-curl localhost:8000/mole/info
 .venv/bin/ray job submit --address http://localhost:8265 --working-dir <dir> -- python <script>.py
-.venv/bin/ray job logs -f --address http://localhost:8265 <job id>
 ```
 
 The dashboard is at <http://localhost:8265>: jobs, logs, actors and Serve apps.
-See [Ray Serve](../docs/ray.md#ray-serve) for the other routes and
-[File uploads](../docs/ray.md#file-uploads) for each model's form fields.
-`GET <app>/info` shows a model's input.
 
 **Change the Serve config:** apply it, wait up to a minute until the head sees
 the change, then deploy it:

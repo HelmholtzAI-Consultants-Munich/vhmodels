@@ -21,7 +21,7 @@ fi
 
 IMAGE_DIR="$(jq -er '.IMAGE_DIR' "${CONFIG_FILE}")"
 export APPTAINER_CACHEDIR="$(jq -er '.APPTAINER_CACHEDIR' "${CONFIG_FILE}")"
-IMAGE_TAG="$(jq -r '.IMAGE_TAG // "latest"' "${CONFIG_FILE}")"
+IMAGE_TAG="$(jq -r '.IMAGE_TAG // "ray"' "${CONFIG_FILE}")"
 # The model comes from the 2nd argument, otherwise from the config.
 MODEL="${2:-$(jq -r '.MODEL // empty' "${CONFIG_FILE}")}"
 if [[ -z "${MODEL}" ]]; then

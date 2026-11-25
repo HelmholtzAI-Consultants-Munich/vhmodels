@@ -13,6 +13,17 @@ and run the command again. -->
 | [Nicheformer](#nicheformer) | spatial transcriptomics | named_files (technology_mean, data) | 1 | mit | Tejada-Lapuerta, Schaar et al. (Theis Lab, Helmholtz Munich) |
 | [ProtTrans](#prottrans) | proteins | sequences | 13 | afl-3.0 | Elnaggar et al. (Rostlab, TUM) |
 
+## Input types
+
+The `input` of `embed` and `predict` must match the model's input type. Other shapes fail with `ValueError` (HTTP 422 on Ray Serve) before the model runs.
+
+| Type | Accepts | Models |
+| --- | --- | --- |
+| `sequences` | `list[str]` | Hyformer, ProtTrans |
+| `file` | `str` path | MolE |
+| `images` | `str` image or folder path, or `list[str]` of paths | DinoBloom, HOptimus0 |
+| `named_files` | `dict` of `str` paths with exactly the model's `keys` | Nicheformer |
+
 ## DinoBloom
 
 A ViT (Vision Transformer) built upon DINOv2 (Meta AI) and trained on data of single cells from peripheral blood and bone marrow.

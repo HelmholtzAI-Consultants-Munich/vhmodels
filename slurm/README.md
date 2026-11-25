@@ -8,7 +8,7 @@ Slurm jobs for the Apptainer and Ray runtimes. Submit them from any directory.
 
 | Job | Node | Does |
 | --- | --- | --- |
-| `pull_image.sbatch` | CPU | Downloads the model's image from GHCR into `<IMAGE_DIR>/vhmodels-<MODEL>.sif` ([docs/images.md](../docs/images.md)) |
+| `pull_image.sbatch` | CPU | Downloads the model's image from GHCR into `<IMAGE_DIR>/vhmodels-<MODEL>.sif` |
 | `build_image.sbatch` | CPU | Builds the same `.sif` locally from `vhmodels/envs/Apptainer`; keeps an existing image |
 | `apptainer/run_inference.sbatch` | CPU | Runs `INFERENCE_SCRIPT` with `runtime="apptainer"` |
 | `apptainer/run_inference_gpu.sbatch` | 1 GPU | Same, on `cuda:0` |
@@ -29,7 +29,7 @@ Copy a template anywhere, fill in absolute paths visible on the compute nodes, a
 | `IMAGE_DIR` | ✓ | ✓ | `.sif` images; Ray actors run in them when set |
 | `APPTAINER_CACHEDIR` | ✓ | ✓ | Apptainer's host cache for base image layers |
 | `UV_CACHE_DIR` | ✓ | ✓ | uv cache for packages and the managed Python |
-| `IMAGE_TAG` | ✓ | ✓ | GHCR tag for `pull_image.sbatch`; default `latest` |
+| `IMAGE_TAG` | ✓ | ✓ | GHCR tag for `pull_image.sbatch`; default `ray` |
 | `HF_CACHE_DIR` | ✓ | ✓ | Hugging Face cache; weights go to `<HF_CACHE_DIR>/hub`, the login token stays in `~/.cache/huggingface` |
 | `TORCH_CACHE_DIR` | ✓ | ✓ | PyTorch model cache |
 | `DATA_DIR` | ✓ | ✓ | Optional input directory, mounted into the images |
@@ -48,6 +48,8 @@ sbatch "${HPC_SCRIPTS}/pull_image.sbatch" /abs/apptainer-config.json      # MODE
 sbatch "${HPC_SCRIPTS}/pull_image.sbatch" /abs/ray-config.json hyformer   # one job per model
 ```
 
+- **Source.** `pull_image.sbatch` downloads `ghcr.io/helmholtzai-consultants-munich/vhmodels-<MODEL>:<IMAGE_TAG>`; without GHCR, `build_image.sbatch` builds the same image on the cluster.
+
 ## Apptainer runtime
 
 - The jobs export `VHMODELS_RUNTIME=apptainer`, `VHMODELS_IMAGE_PATH`, `VHMODELS_DATA_DIR` and `VHMODELS_OUTPUT_DIR` (plus `VHMODELS_DEVICE=cuda:0` on GPU).
@@ -62,16 +64,10 @@ sbatch "${HPC_SCRIPTS}/apptainer/run_inference.sbatch" "${CONFIG}"
 sbatch "${HPC_SCRIPTS}/apptainer/run_inference_gpu.sbatch" "${CONFIG}"
 ```
 
-## Ray runtime (experimental)
+## Ray runtime
 
-- Set `VHMODELS_PYTHON` to the driver env's Python.
-- Actors run in the images in `IMAGE_DIR`, or in the venvs under `VENV_DIR` if `IMAGE_DIR` is unset.
-- Ray Jobs and Ray Serve on the cluster: [docs/ray.md](../docs/ray.md#slurm-cluster).
-
-```bash
-CONFIG=/abs/path/ray-config.json
-sbatch "${HPC_SCRIPTS}/pull_image.sbatch" "${CONFIG}" hyformer   # or: ray/build_env.sbatch "${CONFIG}" hyformer
-sbatch "${HPC_SCRIPTS}/ray/cluster.sbatch" "${CONFIG}" /abs/path/serve.yaml   # Serve config optional
-```
+Prepare the images (above) or venvs (`ray/build_env.sbatch`), set
+`VHMODELS_PYTHON` to the Ray driver env's Python, and start the cluster as in
+[docs/ray.md](../docs/ray.md#slurm-cluster).
 
 Slurm logs go to `<job-name>-<job-id>.out` and `.err` in the submission directory. Adjust the `#SBATCH` partition, QoS, time, memory or GPU settings for your cluster.
