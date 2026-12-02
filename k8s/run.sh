@@ -13,8 +13,8 @@
 # H-Optimus-0's memory would not fit. A failed model does not stop the others.
 #
 # Usage: k8s/run.sh [MODEL ...]; without models, every file in models/.
-# Needs the repo's .venv with ray[default]==2.59.0 (k8s/README.md, Setup);
-# override with RAY=/path/to/ray.
+# Needs the repo's .venv with ray[default]==2.59.0 (k8s/README.md, Setup),
+# override with RAY=/path/to/ray, and the Secrets the manifests read.
 set -euo pipefail
 
 NS=${NS:-chc}
@@ -154,7 +154,7 @@ check_secrets() {
     local secret
     for secret in $(sed -n 's/.*secretKeyRef: *{name: *\([^,} ]*\).*/\1/p' "$1"); do
         if ! kubectl -n "$NS" get secret "$secret" >/dev/null 2>&1; then
-            echo "$(basename "$1") reads the Secret $secret, which does not exist; see k8s/README.md (Setup)" >&2
+            echo "$(basename "$1") reads the Secret $secret, which does not exist in $NS; see k8s/README.md (Setup)" >&2
             return 1
         fi
     done
@@ -194,7 +194,8 @@ sys.exit(not any(node["labels"].get(key) == value for node in json.load(sys.stdi
 wait_for_app() {
     local status=NONE
     for _ in $(seq 120); do
-        status=$(curl -fsS "$1/api/serve/applications/" 2>/dev/null | python3 -c 'import json, sys
+        status=$(curl -fsS -H "Authorization: Bearer $RAY_AUTH_TOKEN" \
+            "$1/api/serve/applications/" 2>/dev/null | python3 -c 'import json, sys
 app = json.load(sys.stdin)["applications"].get(sys.argv[1], {})
 print(app.get("status", "NONE"), app.get("message", ""))' "$2") || status=UNREACHABLE
         # UNHEALTHY is not final: an app whose worker pod was just replaced
@@ -284,6 +285,12 @@ for model in "${MODELS[@]}"; do
     check_secrets "$manifest"
     MANIFESTS+=("$manifest")
 done
+check_secrets "$HERE/head.yaml"
+
+# The Ray CLI and the dashboard API calls below send the cluster's Ray token.
+export RAY_AUTH_MODE=token
+RAY_AUTH_TOKEN=$(kubectl -n "$NS" get secret vhmodels-ray-token -o jsonpath='{.data.RAY_AUTH_TOKEN}' | base64 -d)
+export RAY_AUTH_TOKEN
 
 echo "--- applying manifests for ${MODELS[*]} (a node without a model's image pulls it first, ~5 min)"
 APPLIED=1

@@ -3,8 +3,9 @@
 # vhmodels, ray[serve] and the Python of every model image (MODEL_PYTHON),
 # without model dependencies. It hosts no model: --num-cpus=0 and no
 # vhmodels/project label.
-# The ports have no authentication and are only reached via `kubectl
-# port-forward`; the Service is ClusterIP.
+# Ray's ports need the Ray token (RAY_AUTH_TOKEN below); the Serve proxy has no
+# authentication. The Service is ClusterIP: reached via `kubectl port-forward`,
+# and Serve also via ingress.yaml.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -14,6 +15,10 @@ metadata:
     app.kubernetes.io/part-of: vhmodels-inference
 spec:
   replicas: 1
+  # Stops the old head before starting the new one: two heads behind the
+  # Service would split the workers between two Ray clusters.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: vhmodels-head
@@ -48,6 +53,13 @@ spec:
               value: ray
             - name: VHMODELS_IMAGE_NODES
               value: "1"
+            # Ray token auth: Ray's ports, not Serve's routes, need the token
+            # in the Secret vhmodels-ray-token (k8s/README.md, Setup).
+            - name: RAY_AUTH_MODE
+              value: token
+            - name: RAY_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: {name: vhmodels-ray-token, key: RAY_AUTH_TOKEN}
           # Every start of the head deploys the Serve config (serve.yaml), so the
           # apps come back after a restart. Retries until the dashboard is up;
           # if it never succeeds, Kubernetes restarts the container and the

@@ -1,0 +1,28 @@
+# Ray Serve for clients on campus or VPN, without kubectl: the cluster's shared
+# ingress-nginx sends https://<ingress address>/vhmodels/<app>/... to
+# <app>/... on the head's Serve proxy. Only port 8000: the dashboard and the
+# Jobs API stay behind `kubectl port-forward`.
+# No hostname, so the rule matches on the path. HTTPS uses the ingress's
+# self-signed certificate (curl -k). No authentication.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vhmodels-serve
+  labels:
+    app.kubernetes.io/part-of: vhmodels-inference
+  annotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+    # Uploads up to 500 MB (nginx default: 1 MB), requests up to 1 h (default: 60 s).
+    nginx.ingress.kubernetes.io/proxy-body-size: 500m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /vhmodels(/|$)(.*)
+            pathType: ImplementationSpecific
+            backend:
+              service: {name: vhmodels-head, port: {number: 8000}}

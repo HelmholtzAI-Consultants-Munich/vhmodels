@@ -5,14 +5,17 @@ Ray head pod and, per model, a Ray worker pod started from the model's
 [image](../README.md#runtimes). Scripts and Serve configs are the same as on
 Slurm.
 
-The Ray and Serve ports have no authentication; reach them only through
-`kubectl port-forward`.
+The dashboard and Ray Jobs need the cluster's [Ray token](#setup-once) and are
+reached only through `kubectl port-forward`. Serve has no authentication; it is
+reached through the port-forward and, from campus or VPN, through the cluster's
+shared ingress ([ingress.yaml](#open-serve-to-campus-and-vpn)).
 
 ```text
 k8s/
 ├── head.yaml     Ray head: dashboard, Ray Jobs, Ray Serve
 ├── models/       Ray worker per model: <model id>.yaml
 ├── serve.yaml    Serve config, one app per model, deployed by the head on every start
+├── ingress.yaml  Serve for clients on campus or VPN, without kubectl
 └── run.sh        end-to-end test
 ```
 
@@ -30,7 +33,7 @@ k8s/
 - **GPU.** H-Optimus-0 runs on the namespace's GPU; its app and one Ray job share it. The other models run on CPU.
 - **Memory** fits the app plus one Ray job of a model of similar size. DinoBloom `g` and the ProtTrans T5 variants need more; see [Add a model](#add-a-model).
 - **All six** together with the head take 13 CPUs, 48Gi of memory and the GPU. Start only the workers you need; apps without a worker wait in `DEPLOYING`.
-- **H-Optimus-0** is gated; its worker needs the token Secret from [Setup](#setup-once).
+- **H-Optimus-0** is gated; its worker reads a Hugging Face token from a Secret ([Setup](#setup-once)).
 
 ## Setup (once)
 
@@ -45,24 +48,13 @@ Create the driver env `.venv` with the first two commands of the
 [Ray setup](../docs/ray.md#setup). It has the cluster's Ray version; use
 `.venv/bin/ray` for `ray` commands.
 
-**H-Optimus-0:** accept its conditions on
-<https://huggingface.co/bioptimus/H-optimus-0> and create a token of type Read
-at <https://huggingface.co/settings/tokens>. The commands below store it in the
-Secret that `models/hoptimus0.yaml` reads. Paste the token at the prompt of the
-first line and press Enter; it stays invisible and out of the shell history.
-The `curl` line prints `200` if the token can download the model (`401`: wrong
-token, `403`: conditions not accepted):
+**Tokens** are stored in two Secrets in `chc`, which the pods read when they
+start. They already exist; there is nothing to set up.
 
-```bash
-printf 'Hugging Face token: '; read -rs HF_TOKEN; echo
-curl -sI -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $HF_TOKEN" https://huggingface.co/bioptimus/H-optimus-0/resolve/main/config.json
-kubectl -n chc create secret generic vhmodels-hf-token --from-literal=HF_TOKEN="$HF_TOKEN"
-unset HF_TOKEN
-```
-
-To replace the token, run `kubectl -n chc delete secret vhmodels-hf-token`, the
-commands above, and `kubectl -n chc rollout restart statefulset/vhmodels-hoptimus0`
-if the worker is running: it reads the Secret only when it starts.
+| Secret | Holds | Read by |
+| --- | --- | --- |
+| `vhmodels-ray-token` | The Ray token | The head and every worker; your `ray` commands and the dashboard ([How to use](#how-to-use)) |
+| `vhmodels-hf-token` | A Hugging Face read token with access to H-Optimus-0 | The H-Optimus-0 worker |
 
 ## How to use
 
@@ -93,14 +85,23 @@ kubectl -n chc port-forward svc/vhmodels-head 8265:8265 8000:8000
 ```
 
 Then, in another terminal, use [Ray Serve](../docs/ray.md#ray-serve) with
-Serve URL `localhost:8000`, and Ray Jobs with `--address http://localhost:8265`:
+Serve URL `localhost:8000`:
 
 ```bash
 curl -F input=@example_data/MolE/examples_molecules.tsv localhost:8000/mole/predict/files
+```
+
+Ray Jobs and other `ray` commands need the Ray token; load it into the
+terminal first:
+
+```bash
+export RAY_AUTH_MODE=token
+export RAY_AUTH_TOKEN=$(kubectl -n chc get secret vhmodels-ray-token -o jsonpath='{.data.RAY_AUTH_TOKEN}' | base64 -d)
 .venv/bin/ray job submit --address http://localhost:8265 --working-dir <dir> -- python <script>.py
 ```
 
 The dashboard is at <http://localhost:8265>: jobs, logs, actors and Serve apps.
+It asks for the token once; `echo $RAY_AUTH_TOKEN` prints it.
 
 **Change the Serve config:** apply it, wait up to a minute until the head sees
 the change, then deploy it:
@@ -122,9 +123,28 @@ files; `kubectl -n chc delete pvc cache-vhmodels-<model id>-0` deletes one
 model's:
 
 ```bash
-kubectl -n chc delete -f k8s/serve.yaml -f k8s/head.yaml -f k8s/models/
+kubectl -n chc delete -f k8s/ingress.yaml -f k8s/serve.yaml -f k8s/head.yaml -f k8s/models/
 kubectl -n chc delete pvc -l app.kubernetes.io/part-of=vhmodels-inference
 ```
+
+## Open Serve to campus and VPN
+
+```bash
+kubectl -n chc apply -f k8s/ingress.yaml
+```
+
+Clients on campus or VPN then use Serve URL `https://<ingress address>/vhmodels`,
+without kubectl:
+
+```bash
+curl -k -F input=@example_data/MolE/examples_molecules.tsv https://<ingress address>/vhmodels/mole/predict/files
+```
+
+- **No authentication:** anyone on campus or VPN can send requests. Remove access with `kubectl -n chc delete -f k8s/ingress.yaml`.
+- **`curl -k`:** the ingress has a self-signed certificate.
+- **Limits:** uploads up to 500 MB, requests up to 1 h.
+- **Apps without a running worker** hold requests until the worker joins.
+- **API docs** (`/<app>/docs`) work only through the port-forward.
 
 ## Add a model
 
