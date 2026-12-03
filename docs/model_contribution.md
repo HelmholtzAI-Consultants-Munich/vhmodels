@@ -6,7 +6,7 @@ Thank you for taking the time to add your model to `vhmodels`! The process consi
 2. add a description of your model
 3. create a new model entry in `vhmodels`
 4. add example data
-5. add your model to the quick start instructions
+5. add an example script
 
 ## Step 1: Hugging Face upload
 
@@ -73,12 +73,11 @@ Create a new folder for your model in `vhmodels/models`. The folder needs to con
                 "linux-x86_64": { "environment": "environment.linux-x86_64.yml" }
             }
         },
-        "apptainer": {
-            "platform": "linux-x86_64",
-            "python": "3.10",
+        "uv": {
             "requirements": "requirements.linux-x86_64.txt",
             "torch_backend": "cu126"
-        }
+        },
+        "apptainer": { "platform": "linux-x86_64" }
     },
     "sources": {
         "weights": {
@@ -91,11 +90,15 @@ Create a new folder for your model in `vhmodels/models`. The folder needs to con
 
 `supported_platforms` must include `linux-x86_64` for Apptainer. Add
 `macos-arm64` and a matching platform entry under `runtimes.conda.platforms`
-only when you also provide `environment.macos-arm64.yml`. In
-`runtimes.apptainer`, `python` and `requirements` are required; `torch_backend`
-is optional and selects the uv PyTorch backend (for example, `cu126`). If a
-transitive package must be omitted, set `exclude` to a uv excludes file in the
-same model directory.
+only when you also provide `environment.macos-arm64.yml`.
+
+`runtimes.uv` is the dependency spec for both the Apptainer image and the Ray
+venv, and `runtimes.apptainer` requires it. `requirements` is required;
+`torch_backend` is optional and selects the uv PyTorch backend (for example,
+`cu126`). If a transitive package must be omitted, set `exclude` to a uv
+excludes file in the same model directory. There is no per-model Python
+version: every image and venv uses Python 3.11 (`MODEL_PYTHON` in
+`vhmodels/utils/uv_utils.py`), so the requirements must install on it.
 
 `sources` describes where your model's resources come from, as one or more
 independently typed entries (`huggingface`, `torch_hub`, `url`, `git`, `local`,
@@ -142,23 +145,22 @@ Additionally, you can also provide an `environment.macos-arm64.yml` file.
 
 - `requirements.linux-x86_64.txt`
 
-List the Python packages for the Apptainer image in standard pip requirements
-syntax. Keep its Python and package versions consistent with the Conda file.
+List the Python packages for the Apptainer image and the Ray venv in standard
+pip requirements syntax, installable on Python 3.11. Keep package versions
+consistent with the Conda file.
 The shared definition starts from Ubuntu 24.04, installs these requirements with
 uv, and stores the finished environment at `/opt/venv`. uv is supplied by the
 image build; contributors and users do not need it on the host. If a model needs
-additional Ubuntu packages, add them to `vhmodels/envs/Apptainer`. Include
-`pydantic`: unlike the Conda path (which gets it from `vhmodels`' own
-dependencies via `pip install -e`), the Apptainer image only copies the
-`vhmodels` source and installs this file, so `pydantic` must be listed
-explicitly for `model.py` to resolve its manifest.
+additional Ubuntu packages, add them to `vhmodels/envs/Apptainer`. List only
+what the model itself needs. Manifest validation and downloads run on the host,
+so do not add `pydantic` or other `vhmodels` host dependencies.
 
 - `requirements-exclude.linux-x86_64.txt` (optional)
 
 Use an exclusion file only when a transitive dependency conflicts with the
 package selected by the model, as with Hyformer's legacy `rdkit-pypi`
 dependency. List one excluded requirement per line, explain why it is excluded
-in a comment, and reference the file through `runtimes.apptainer.exclude` in
+in a comment, and reference the file through `runtimes.uv.exclude` in
 `model.json`.
 
 - `model.py`
@@ -169,8 +171,6 @@ easily used in `vhmodels`.
 
 ```python
 from vhmodels.vh_checker.base import BaseModel
-from vhmodels.models.registry import REGISTRY
-from vhmodels.models.source_resolver import SourceResolver
 
 
 class YourModel(BaseModel):
@@ -179,22 +179,11 @@ class YourModel(BaseModel):
     def __init__(self):
         self.model = None
 
-    def load_model(self, model=None, **kwargs):
-        """
-        Loads the necessary artifacts for YourModel from the sources declared
-        in model.json / manifests/<variant>.json.
-
-        Returns
-        -------
-        None
-        """
-        manifest = REGISTRY.resolve(self.PROJECT, model)
-        resources = SourceResolver().resolve(manifest.sources, manifest.model_dir)
-
-        # `resources["weights"]` is a ResolvedHuggingFace with .repo_id and,
-        # for sources that declare "files", a .files dict of downloaded
-        # local paths -- see docs/manifest.md. Use it to load the model onto
-        # the correct device; add your tokenizer here too if necessary.
+    def load_model(self, model, resources, **kwargs):
+        """Load the variant ``model`` from the host-resolved ``resources``."""
+        # resources["weights"] is e.g. {"repo_id": ..., "files": {"checkpoint": "/path"}};
+        # the host resolves and downloads them (see docs/manifest.md). Never
+        # import the registry or SourceResolver here.
 
     def embed(self, input, **kwargs):
         """
@@ -228,12 +217,6 @@ class YourModel(BaseModel):
     def generate(self, input, **kwargs):
         pass
 
-
-if __name__ == "__main__":
-    model = YourModel()
-    model.load_model()
-    result = model.embed("example_data/YourModel/example.data")
-    print(result)
 ```
 
 ## Step 4: add example data
@@ -241,18 +224,9 @@ if __name__ == "__main__":
 If needed, add a small example data file to `example_data/<your_model>` that can
 be used in the inference examples.
 
-## Step 5: add quick start instructions
+## Step 5: add an example script
 
-In the README, add your model to the quick start instructions (add all required arguments for the model loading):
-
-```python
-import vhmodels
-
-model = vhmodels.load_model(project='<your_model>')
-results = model.embed(input='example_data/<your_model>/example.data')
-print(results)
-```
-
-Also add an inference script `examples/<your_model>.py`, following the existing
+Add an inference script `examples/<your_model>.py`, following the existing
 scripts, so the model can be run locally and through the
-[HPC job submission](../hpc-job-submit/README.md) workflow.
+[HPC job submission](../hpc-job-submit/README.md) workflow. List it in the
+README's examples table.

@@ -6,11 +6,12 @@ build-backend = "setuptools.build_meta"
 name = "vhmodels"
 version = "0.1.0"
 description = "Virtual Human CHC Model Zoo"
-dependencies = ["pydantic>=2"]
+dependencies = ["pydantic>=2", "huggingface_hub"]
 
 [project.optional-dependencies]
 cli = ["click", "rich"]
 dev = ["pytest"]
+ray = ["ray[default]==2.59.0"]
 
 [project.scripts]
 vh-checker = "vhmodels.vh_checker.cli:main"
