@@ -1,11 +1,4 @@
-# Ray head of the vhmodels service: dashboard, Jobs API, Serve controller and
-# HTTP proxy. It runs the model-free head image (.github/workflows/images.yaml):
-# vhmodels, ray[serve] and the Python of every model image (MODEL_PYTHON),
-# without model dependencies. It hosts no model: --num-cpus=0 and no
-# vhmodels/project label.
-# Ray's ports need the Ray token (RAY_AUTH_TOKEN below); the Serve proxy has no
-# authentication. The Service is ClusterIP: reached via `kubectl port-forward`,
-# and Serve also via ingress.yaml.
+# Ray head: dashboard, Jobs API, Serve controller and proxy; runs no model.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,8 +8,7 @@ metadata:
     app.kubernetes.io/part-of: vhmodels-inference
 spec:
   replicas: 1
-  # Stops the old head before starting the new one: two heads behind the
-  # Service would split the workers between two Ray clusters.
+  # Stops the old head first, so two heads never split the workers.
   strategy:
     type: Recreate
   selector:
@@ -34,36 +26,29 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ray-head
-          # Follows the ray branch; pin a sha-<commit> tag once it is stable.
           image: ghcr.io/helmholtzai-consultants-munich/vhmodels-head:ray
           imagePullPolicy: Always
           command:
             - ray
             - start
             - --head
+            - --labels=vhmodels/image-nodes=true
             - --dashboard-host=0.0.0.0
             - --num-cpus=0
             - --num-gpus=0
             - --object-store-memory=536870912
             - --block
-          # Inherited by job drivers and Serve: scripts use the Ray runtime and
-          # run each model on its image's nodes (models/).
+          # Job drivers and Serve inherit these.
           env:
             - name: VHMODELS_RUNTIME
               value: ray
-            - name: VHMODELS_IMAGE_NODES
-              value: "1"
-            # Ray token auth: Ray's ports, not Serve's routes, need the token
-            # in the Secret vhmodels-ray-token (k8s/README.md, Setup).
+            # Ray's ports need the Ray token; Serve's routes do not.
             - name: RAY_AUTH_MODE
               value: token
             - name: RAY_AUTH_TOKEN
               valueFrom:
                 secretKeyRef: {name: vhmodels-ray-token, key: RAY_AUTH_TOKEN}
-          # Every start of the head deploys the Serve config (serve.yaml), so the
-          # apps come back after a restart. Retries until the dashboard is up;
-          # if it never succeeds, Kubernetes restarts the container and the
-          # pod's events show the output.
+          # Deploys serve.yaml on every start, retrying until the dashboard is up.
           lifecycle:
             postStart:
               exec:
@@ -99,7 +84,6 @@ spec:
         - name: serve-config
           configMap: {name: vhmodels-serve}
         - name: dshm
-          # Must exceed --object-store-memory; counts against the memory limit.
           emptyDir: {medium: Memory, sizeLimit: 768Mi}
 ---
 apiVersion: v1

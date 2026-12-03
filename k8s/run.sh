@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
-# The models from their GHCR images, with vhmodels as the images ship it:
-#   1. deploy the Ray head (vhmodels-head image), a worker node per model
-#      (models/<model id>.yaml) and the Serve config,
-#   2. per model, Ray Serve: wait for its app and send it the example input,
-#   3. per model, Ray Core: its example script as a Ray job, or the same call
-#      in job.py where the script does not fit the pod (test_spec),
-#   4. delete what this run created (KEEP=1 leaves it running). Resources that
-#      were already running are kept, and so are the model pods' volumes with
-#      the downloaded sources (cache-vhmodels-<model id>-0).
-# Serve comes first: its replica downloads the sources once, and the job's
-# model then loads next to a loaded replica instead of at the same time, which
-# H-Optimus-0's memory would not fit. A failed model does not stop the others.
-#
-# Usage: k8s/run.sh [MODEL ...]; without models, every file in models/.
-# Needs the repo's .venv with ray[default]==2.59.0 (k8s/README.md, Setup),
-# override with RAY=/path/to/ray, and the Secrets the manifests read.
+# End-to-end test of the k8s service: per model, its Serve app, then its example as a Ray job.
+# Usage: k8s/run.sh [MODEL ...]; KEEP=1 leaves it running, RAY=/path/to/ray overrides the CLI.
+# Details: "How to use" in k8s/README.md.
 set -euo pipefail
 
 NS=${NS:-chc}
@@ -42,11 +29,8 @@ else:
         output = output[0] if output else None
     print("output of shape", "x".join(map(str, shape)))'
 
-# test_spec MODEL: sets the model's test,
-#   FILES    the job's files, copied to its working_dir at their repository paths
-#   SCRIPT   the source of job.py, for models without a usable examples/ script
-#   JOB      the job's command
-#   ROUTE    the Serve route, and REQUEST the curl arguments of its request
+# test_spec MODEL sets FILES (copied to the job's working_dir), SCRIPT (job.py when no
+# example fits), JOB (the job's command), ROUTE and REQUEST (the Serve request).
 test_spec() {
     FILES=()
     SCRIPT=
@@ -64,8 +48,8 @@ test_spec() {
             REQUEST=(-F "input=@$ROOT/${FILES[1]}")
             ;;
         hoptimus0)
-            # examples/hoptimus0.py on the half of the GPU that Serve leaves
-            # (serve.yaml).
+            # examples/hoptimus0.py on cuda:0; the job and the Serve replica
+            # take half the GPU each (H-Optimus-0's model.json).
             FILES=(example_data/H-Optimus-0/TUM-AACHEHDV.tif)
             read -r -d '' SCRIPT <<EOF || true
 import vhmodels

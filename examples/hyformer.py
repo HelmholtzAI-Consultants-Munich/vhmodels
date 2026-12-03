@@ -1,10 +1,6 @@
 """Embed example molecules and peptides with every Hyformer variant.
 
-The molecule variants take SMILES strings, the peptide variants amino acid
-sequences. Runs locally from the repository root or through the HPC Slurm
-scripts, which set VHMODELS_RUNTIME, VHMODELS_IMAGE_PATH, VHMODELS_DEVICE,
-VHMODELS_DATA_DIR and VHMODELS_OUTPUT_DIR from the job config.
-"""
+Runs locally or in the Slurm jobs, which set the VHMODELS_* variables."""
 
 import json
 import os
@@ -32,20 +28,9 @@ variants = {
     "hyformer_peptides_34M_MIC": peptides,
 }
 
-runtime = os.environ.get("VHMODELS_RUNTIME", "apptainer")
-load_kwargs = {
-    "project": "hyformer",
-    "runtime": runtime,
-    "device": os.environ.get("VHMODELS_DEVICE", "auto"),
-}
-if runtime == "apptainer":
-    load_kwargs["image_path"] = os.environ.get(
-        "VHMODELS_IMAGE_PATH", "vhmodels-hyformer.sif"
-    )
-
 output_dir.mkdir(parents=True, exist_ok=True)
 for variant, inputs in variants.items():
-    with vhmodels.load_model(model=variant, **load_kwargs) as model:
+    with vhmodels.load_model(project="hyformer", model=variant) as model:
         embeddings = model.embed(input=inputs, batch_size=len(inputs))
 
     output_path = output_dir / f"{variant}_embeddings.json"

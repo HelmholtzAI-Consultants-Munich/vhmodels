@@ -24,11 +24,10 @@ with `.venv/bin/python` and `runtime="ray"`.
 
 ## Model images
 
-| Setting | The actor runs in |
+| Cluster | The actor runs in |
 | --- | --- |
-| `load_model(..., image_path=...)` | that `.sif` image |
-| `VHMODELS_IMAGE_DIR` | `<dir>/vhmodels-<project>.sif` |
-| `VHMODELS_IMAGE_NODES=1` | the model's worker pods on [Kubernetes](#kubernetes) |
+| Local or Slurm | the model's `.sif` image, found as for Apptainer: `image_path=`, `$VHMODELS_IMAGE_DIR/vhmodels-<project>.sif` or `./vhmodels-<project>.sif` |
+| [Kubernetes](#kubernetes), whose head has the label `vhmodels/image-nodes=true` | the model's worker pods |
 
 - **Get an image** with `apptainer pull vhmodels-<project>.sif docker://ghcr.io/helmholtzai-consultants-munich/vhmodels-<project>:ray`, or with the [Slurm image jobs](../slurm/README.md#images), whose images also work with `runtime="apptainer"`.
 - **Apptainer mounts.** Inputs, outputs and caches outside Apptainer's default mounts go in `APPTAINER_BINDPATH`, set before Ray starts.
@@ -104,7 +103,8 @@ The replica keeps them only for that request.
 
 ## Kubernetes
 
-With `VHMODELS_IMAGE_NODES=1`, each model runs on Ray worker pods started from
-its image, and the same scripts and Serve configs run as on Slurm. Input paths
+The head's `vhmodels/image-nodes=true` label tells vhmodels that each model
+runs on Ray worker pods started from its image; the same scripts and Serve
+configs run as on Slurm. Input paths
 must exist on the pod: pass the files in a Ray job's `--working-dir`, or upload
 them to Serve. Setup and usage: [k8s/README.md](../k8s/README.md).

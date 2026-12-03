@@ -1,7 +1,4 @@
-"""Interface every model implements: load_model, embed, predict, generate.
-
-Imported inside model workers, so it must stay free of third-party dependencies.
-"""
+"""Interface every model implements; imported inside workers, so free of third-party packages."""
 
 from abc import ABC, abstractmethod
 import sys

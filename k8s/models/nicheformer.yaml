@@ -1,7 +1,4 @@
-# Ray worker node that runs Nicheformer's image; same layout as mole.yaml,
-# which explains it. The model and its tokenizer code (trust_remote_code) come
-# from Hugging Face into HF_HOME (0.2GB). Embedding reads the AnnData file in
-# batches, so memory does not grow with the dataset.
+# Ray worker that runs Nicheformer's image.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -40,10 +37,7 @@ spec:
             - --labels=vhmodels/project=nicheformer
             - --block
           env:
-            - name: VHMODELS_IMAGE_NODES
-              value: "1"
-            # Ray token auth: Ray's ports, not Serve's routes, need the token
-            # in the Secret vhmodels-ray-token (k8s/README.md, Setup).
+            # Ray's ports need the Ray token; Serve's routes do not.
             - name: RAY_AUTH_MODE
               value: token
             - name: RAY_AUTH_TOKEN

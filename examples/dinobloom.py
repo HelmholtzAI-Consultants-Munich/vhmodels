@@ -1,9 +1,6 @@
 """Embed one example blood cell image with DinoBloom.
 
-Runs locally from the repository root or through the HPC Slurm scripts, which
-set VHMODELS_RUNTIME, VHMODELS_IMAGE_PATH, VHMODELS_DEVICE, VHMODELS_DATA_DIR
-and VHMODELS_OUTPUT_DIR from the job config.
-"""
+Runs locally or in the Slurm jobs, which set the VHMODELS_* variables."""
 
 import os
 from pathlib import Path
@@ -15,19 +12,7 @@ default_data_dir = Path(__file__).resolve().parent.parent / "example_data"
 data_dir = Path(os.environ.get("VHMODELS_DATA_DIR", str(default_data_dir)))
 output_dir = Path(os.environ.get("VHMODELS_OUTPUT_DIR", "output"))
 
-runtime = os.environ.get("VHMODELS_RUNTIME", "apptainer")
-load_kwargs = {
-    "project": "dinobloom",
-    "model": "s",
-    "runtime": runtime,
-    "device": os.environ.get("VHMODELS_DEVICE", "auto"),
-}
-if runtime == "apptainer":
-    load_kwargs["image_path"] = os.environ.get(
-        "VHMODELS_IMAGE_PATH", "vhmodels-dinobloom.sif"
-    )
-
-with vhmodels.load_model(**load_kwargs) as model:
+with vhmodels.load_model(project="dinobloom", model="s") as model:
     embeddings = model.embed(input=str(data_dir / "DinoBloom" / "001.bmp"))
 
 output_path = output_dir / "dinobloom_embeddings.txt"

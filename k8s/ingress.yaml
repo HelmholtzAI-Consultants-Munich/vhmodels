@@ -1,9 +1,5 @@
-# Ray Serve for clients on campus or VPN, without kubectl: the cluster's shared
-# ingress-nginx sends https://<ingress address>/vhmodels/<app>/... to
-# <app>/... on the head's Serve proxy. Only port 8000: the dashboard and the
-# Jobs API stay behind `kubectl port-forward`.
-# No hostname, so the rule matches on the path. HTTPS uses the ingress's
-# self-signed certificate (curl -k). No authentication.
+# Serve for campus and VPN clients at https://<ingress address>/vhmodels/<app>/...
+# No authentication; see "Open Serve to campus and VPN" in k8s/README.md.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

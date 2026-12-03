@@ -1,9 +1,4 @@
-"""End-to-end tests for the persistent Apptainer model process manager.
-
-The test builds a small SIF with no model dependencies or weights. It is opt-in
-because building an image requires an external runtime and may pull a base
-image. The same test uses Lima on macOS and native Apptainer on Linux.
-"""
+"""Opt-in end-to-end test of the Apptainer worker with a tiny, dependency-free image."""
 
 import os
 from pathlib import Path
@@ -192,7 +187,7 @@ def test_persistent_worker_reuse_cleanup_and_restart(
     monkeypatch.chdir(shared_runtime_directory)
     # The host-side registry only needs to know "persistent-fake" exists; the
     # container runs its own staged, dependency-free copy of the fixture and
-    # never touches vhmodels.models.registry (see PersistentFake/model.py).
+    # never touches vhmodels.models.registry (see fixtures/persistent_worker/model.py).
     monkeypatch.setattr(factory, "_registry", Registry(models_dir=_FIXTURE_ROOT.parent))
 
     model = factory.load_model(

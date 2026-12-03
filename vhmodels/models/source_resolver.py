@@ -1,18 +1,4 @@
-"""Resolves manifest ``sources`` into local paths, centralizing downloads.
-
-Each entry in ``ResolvedManifest.sources`` describes *where* a resource comes
-from; ``SourceResolver`` runs on the host and turns that description into a
-plain, JSON-safe dict that the worker passes to ``model.load_model`` -- a local
-path, a repo id, a package name. This keeps ``hf_hub_download`` /
-cache-directory bookkeeping (and Pydantic) out of every model environment.
-
-Downloads only happen for sources that declare explicit ``files`` -- a
-``huggingface`` source without ``files`` (see ``ProtTrans/model.json``)
-resolves to just a repo id/revision, letting the model's own loader
-(``transformers.from_pretrained``) do the fetching. ``torch_hub`` is passed
-through unchanged for the same reason: ``torch.hub.load`` manages its own
-cache.
-"""
+"""Resolves manifest ``sources`` on the host into plain dicts with local paths for ``load_model``."""
 
 import hashlib
 from pathlib import Path
@@ -182,7 +168,7 @@ class SourceResolver:
         return {"type": "local", "path": str(path)}
 
     def _resolve_python_package(self, source):
-        # Installed in the model environment, not on the host; env builds check it.
+        # Installed in the model's image, not on the host; the image build checks it.
         return {
             "type": "python_package",
             "name": source.name,

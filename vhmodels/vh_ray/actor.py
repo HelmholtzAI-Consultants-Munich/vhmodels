@@ -20,10 +20,10 @@ def hide_paths(paths):
 
 class ModelActor:
     def __init__(self, project, model, resources, load_kwargs=None, driver_paths=()):
-        # Ray prepends the driver's script dir and cwd to sys.path (see docs/ray.md).
+        # Ray prepends the driver's script dir and cwd to sys.path.
         hide_paths(driver_paths)
         if resources is None:
-            # No filesystem shared with the driver (VHMODELS_IMAGE_NODES=1).
+            # Image nodes share no filesystem with the driver.
             from vhmodels.vh_checker.factory import _resolve_resources
 
             model, resources = _resolve_resources(project, model)

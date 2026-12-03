@@ -14,12 +14,12 @@ from vhmodels.vh_ray import client, envs
 from vhmodels.vh_ray.actor import ModelActor, hide_paths
 
 _IMAGE = "/images/vhmodels-model.sif"
+_IMAGE_NODES = envs.image_nodes
 
 
 @pytest.fixture(autouse=True)
-def isolated_environment(monkeypatch):
-    monkeypatch.delenv("VHMODELS_IMAGE_DIR", raising=False)
-    monkeypatch.delenv("VHMODELS_IMAGE_NODES", raising=False)
+def no_image_nodes(monkeypatch):
+    monkeypatch.setattr(envs, "image_nodes", lambda: False)
 
 
 def test_load_model_resolves_on_the_host_and_runs_in_the_image(monkeypatch, tmp_path):
@@ -111,19 +111,26 @@ def test_load_model_finds_the_image(monkeypatch, tmp_path):
     monkeypatch.setattr(client, "RayModelProxy", lambda **kwargs: created.append(kwargs))
     monkeypatch.setattr(factory, "_resolve_resources", lambda project, model: (model, {}))
 
-    with pytest.raises(RuntimeError, match="VHMODELS_IMAGE_DIR"):
+    images = tmp_path / "images"
+    images.mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(RuntimeError, match="vhmodels-mole.sif' does not exist"):
         factory.load_model("mole", runtime="ray")
+    (tmp_path / "vhmodels-mole.sif").touch()
+    factory.load_model("mole", runtime="ray")
+    monkeypatch.setenv("VHMODELS_IMAGE_DIR", str(images))
+    (images / "vhmodels-mole.sif").touch()
+    factory.load_model("mole", runtime="ray")
     with pytest.raises(RuntimeError, match="does not exist"):
         factory.load_model("mole", runtime="ray", image_path=image)
     image.touch()
     factory.load_model("mole", runtime="ray", image_path=image)
-    monkeypatch.setenv("VHMODELS_IMAGE_DIR", str(tmp_path))
-    (tmp_path / "vhmodels-mole.sif").touch()
-    factory.load_model("mole", runtime="ray")
 
     assert [kwargs["image_path"] for kwargs in created] == [
-        image,
-        tmp_path / "vhmodels-mole.sif",
+        tmp_path.resolve() / "vhmodels-mole.sif",
+        images.resolve() / "vhmodels-mole.sif",
+        image.resolve(),
     ]
 
 
@@ -310,9 +317,7 @@ def test_serve_returns_model_input_errors_as_http_errors(error, status):
 
 
 @pytest.mark.parametrize(("device", "num_gpus"), [("cuda:0", 0.25), ("auto", 0)])
-def test_image_nodes_place_the_actor_by_label(monkeypatch, device, num_gpus):
-    monkeypatch.setenv("VHMODELS_IMAGE_NODES", "1")
-
+def test_image_nodes_place_the_actor_by_label(device, num_gpus):
     options = client._actor_options("mole", {"device": device}, {"num_cpus": 2})
 
     # The node's own Python is the model environment: no runtime_env.
@@ -323,8 +328,22 @@ def test_image_nodes_place_the_actor_by_label(monkeypatch, device, num_gpus):
     }
 
 
+@pytest.mark.parametrize(
+    ("labels", "detected"),
+    [({"vhmodels/image-nodes": "true"}, True), ({}, False)],
+)
+def test_image_nodes_are_detected_by_the_head_label(monkeypatch, labels, detected):
+    nodes = [{"Alive": True, "Labels": labels}, {"Alive": True, "Labels": {}}]
+    fake_ray = type(sys)("ray")
+    fake_ray.is_initialized = lambda: True
+    fake_ray.nodes = lambda: nodes
+    monkeypatch.setitem(sys.modules, "ray", fake_ray)
+
+    assert _IMAGE_NODES() is detected
+
+
 def test_image_nodes_leave_the_sources_to_the_actor(monkeypatch):
-    monkeypatch.setenv("VHMODELS_IMAGE_NODES", "1")
+    monkeypatch.setattr(envs, "image_nodes", lambda: True)
     monkeypatch.setattr(factory, "_resolve_resources", pytest.fail)
 
     assert factory.resolve_ray_model("mole") == ("default", None, None)

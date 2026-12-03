@@ -1,7 +1,4 @@
-# GitHub Pages site, built by GitHub's own Jekyll (no workflow needed).
-# The site mirrors the repository, so the relative links between Markdown files
-# keep working: README.md is the home page, vhmodels/models/README.md the model
-# catalog and docs/*.md the user guides.
+# GitHub Pages site, built by GitHub's Jekyll; it mirrors the repository, so relative links work.
 
 title: vhmodels
 description: Foundation models from the Computational Health Center at Helmholtz Munich

@@ -66,7 +66,7 @@ if [[ -n "${DATA_DIR}" ]]; then
 fi
 export APPTAINER_BINDPATH="${APPTAINER_BINDPATH:+${APPTAINER_BINDPATH},}${BINDS}"
 
-# Connecting drivers only send the cluster token in token mode (see docs/ray.md).
+# Connecting drivers only send the cluster token in token mode.
 export RAY_AUTH_MODE=token
 
 # Shared nodes: ports and temp dir come from the job id (see Ray's Slurm guide).

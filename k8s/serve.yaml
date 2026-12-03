@@ -1,14 +1,5 @@
-# The Ray Serve config, in the format of examples/ray/serve.yaml: one app per
-# model in models/, on CPU except H-Optimus-0 on the GPU, and one variant per
-# app for multi-variant models.
-# The head deploys it on every start (head.yaml), so the apps come back after a
-# head restart. With VHMODELS_IMAGE_NODES=1, build_app places each app's
-# replicas on its model's worker; an app whose worker is not running waits in
-# DEPLOYING until it joins.
-#
-# To change it: `kubectl apply -f` this file, wait until the head's mounted copy
-# is updated (up to a minute), then
-#   kubectl -n chc exec deploy/vhmodels-head -- serve deploy /etc/vhmodels/serve.yaml
+# Serve config: one app per model, deployed by the head on every start.
+# To change it, see "Change the Serve config" in k8s/README.md.
 apiVersion: v1
 kind: ConfigMap
 metadata:

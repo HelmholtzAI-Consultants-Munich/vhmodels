@@ -1,20 +1,6 @@
-"""Builds the human-readable model catalog, ``vhmodels/models/README.md``.
+"""Builds the model catalog, ``vhmodels/models/README.md``, from the manifests and model cards.
 
-The catalog joins two sources:
-
-- the registry (``model.json`` and ``manifests/<variant>.json``): input,
-  capabilities, platforms and, per variant, the parameter count;
-- each variant's Hugging Face model card (``card.repo_id`` in the manifest):
-  license, modality, citation and developer, read from the card metadata keys
-  in ``CARD_KEYS``.
-
-``card.overrides`` in a manifest take precedence over the card. A missing field
-is an error for a card in ``OWN_ORG`` and a warning for an external card, which
-only ``card.overrides`` can complete.
-
-Only ``vh-checker catalog`` uses this module. Reading the cards needs network
-access to the Hugging Face Hub; everything else works offline.
-"""
+Only ``vh-checker catalog`` uses it; reading the cards needs the Hugging Face Hub."""
 
 import re
 from dataclasses import dataclass, field
@@ -97,11 +83,7 @@ def _text(value):
 
 
 def collect(registry, fetch=fetch_card):
-    """Join every registered variant with its model card.
-
-    ``fetch(repo_id)`` returns a dict with the ``CARD_KEYS`` fields and
-    ``gated``. Returns ``(models, problems)``.
-    """
+    """Join every registered variant with its model card; return ``(models, problems)``."""
     cards = {}
     reported = set()
     models = []

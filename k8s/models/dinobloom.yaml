@@ -1,10 +1,4 @@
-# Ray worker node that runs DinoBloom's image; same layout as mole.yaml, which
-# explains it. The DINOv2 architecture code comes from GitHub into TORCH_HOME
-# (init container below), and the checkpoints from Hugging Face (all variants:
-# 6.2GB).
-#
-# Memory fits a Serve replica and a Ray job's model of variant s, b or l at
-# the same time; g (1.1B parameters, 4.5GB checkpoint) needs more.
+# Ray worker that runs DinoBloom's image.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -29,12 +23,8 @@ spec:
         fsGroup: 100
         seccompProfile:
           type: RuntimeDefault
-      # Puts the DINOv2 code in torch.hub's cache on the volume before Ray
-      # starts. With an empty cache, torch.hub.load first asks GitHub's API
-      # whether the repo is a fork, and that API allows only 60 anonymous
-      # requests per hour, shared by everything behind the cluster's outgoing
-      # IP. With the cache in place, torch.hub uses it and skips the check. The
-      # archive download below is not an API request. Does nothing once cached.
+      # Caches the DINOv2 code on the volume once, so torch.hub skips GitHub's
+      # rate-limited API check.
       initContainers:
         - name: dinov2-code
           image: ghcr.io/helmholtzai-consultants-munich/vhmodels-dinobloom:ray
@@ -85,10 +75,7 @@ spec:
             - --labels=vhmodels/project=dinobloom
             - --block
           env:
-            - name: VHMODELS_IMAGE_NODES
-              value: "1"
-            # Ray token auth: Ray's ports, not Serve's routes, need the token
-            # in the Secret vhmodels-ray-token (k8s/README.md, Setup).
+            # Ray's ports need the Ray token; Serve's routes do not.
             - name: RAY_AUTH_MODE
               value: token
             - name: RAY_AUTH_TOKEN

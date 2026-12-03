@@ -29,7 +29,7 @@ package OK  →  apptainer or lima  →  create-apptainer-image  →  load_model
 1. **Package** — `vh-checker list` works? Stop. Else `pip install -e "<repo_root>.[cli]"`. Source: https://github.com/HelmholtzAI-Consultants-Munich/vhmodels/
 2. **Runtime** — missing? Read [environment-setup.md](references/environment-setup.md): Apptainer on Linux/HPC, Lima on macOS.
 3. **Model image** — `vh-checker create-apptainer-image <project>` writes `vhmodels-<project>.sif` (dependencies in `/opt/venv`).
-4. **Embed** — examples below, run from the folder with the image.
+4. **Embed** — examples below; `load_model` finds `vhmodels-<project>.sif` in `image_path=`, `$VHMODELS_IMAGE_DIR` or the current folder.
 
 Unsure which project? Load **model-search** first.
 

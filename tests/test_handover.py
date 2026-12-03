@@ -1,5 +1,5 @@
-# Unit tests for the parent side of the parent<->child handover protocol:
-# sentinel extraction and the process-group kill on timeout.
+# Unit tests for the Apptainer host side: result framing, process-group
+# termination, ModelProxy and load_model.
 import json
 import os
 import signal
@@ -453,6 +453,21 @@ def test_load_model_defaults_to_apptainer(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     model = load_model("mole")
     assert model.backend.image_path == str(tmp_path.resolve() / "vhmodels-mole.sif")
+
+
+def test_load_model_reads_runtime_device_and_image_dir_from_the_environment(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("VHMODELS_IMAGE_DIR", str(tmp_path))
+    monkeypatch.setenv("VHMODELS_DEVICE", "cuda:0")
+    model = load_model("mole")
+    assert model.backend.image_path == str(tmp_path.resolve() / "vhmodels-mole.sif")
+    assert model.load_kwargs == {"device": "cuda:0"}
+    assert load_model("mole", device="cpu").load_kwargs == {"device": "cpu"}
+
+    monkeypatch.setenv("VHMODELS_RUNTIME", "docker")
+    with pytest.raises(ValueError, match="Unknown runtime 'docker'"):
+        load_model("mole")
 
 
 def test_load_model_rejects_unknown_runtimes():

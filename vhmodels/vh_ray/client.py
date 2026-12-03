@@ -10,7 +10,7 @@ from vhmodels.vh_checker.factory import (
     check_input,
 )
 from vhmodels.vh_ray.actor import ModelActor
-from vhmodels.vh_ray.envs import image_node_selector, image_nodes, image_runtime_env
+from vhmodels.vh_ray.envs import image_node_selector, image_runtime_env
 
 
 def _driver_paths():
@@ -31,7 +31,7 @@ def _actor_options(project, load_kwargs, ray_options=None, image_path=None):
     """Run the actor in the model's image, with its GPU share for CUDA devices."""
     gpu = str(load_kwargs.get("device", "auto")).startswith("cuda")
     options = {"num_gpus": gpu_share(project) if gpu else 0, **(ray_options or {})}
-    if image_nodes():
+    if image_path is None:
         # The node runs the model's image: its own Python is the model env.
         return {"label_selector": image_node_selector(project), **options}
     runtime_env = image_runtime_env(image_path, options["num_gpus"] > 0)

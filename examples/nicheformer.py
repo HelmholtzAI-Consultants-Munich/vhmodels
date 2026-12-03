@@ -1,9 +1,6 @@
 """Embed example spatial transcriptomics cells with Nicheformer.
 
-Runs locally from the repository root or through the HPC Slurm scripts, which
-set VHMODELS_RUNTIME, VHMODELS_IMAGE_PATH, VHMODELS_DEVICE, VHMODELS_DATA_DIR
-and VHMODELS_OUTPUT_DIR from the job config.
-"""
+Runs locally or in the Slurm jobs, which set the VHMODELS_* variables."""
 
 import os
 from pathlib import Path
@@ -15,18 +12,7 @@ default_data_dir = Path(__file__).resolve().parent.parent / "example_data"
 data_dir = Path(os.environ.get("VHMODELS_DATA_DIR", str(default_data_dir))) / "Nicheformer"
 output_dir = Path(os.environ.get("VHMODELS_OUTPUT_DIR", "output"))
 
-runtime = os.environ.get("VHMODELS_RUNTIME", "apptainer")
-load_kwargs = {
-    "project": "nicheformer",
-    "runtime": runtime,
-    "device": os.environ.get("VHMODELS_DEVICE", "auto"),
-}
-if runtime == "apptainer":
-    load_kwargs["image_path"] = os.environ.get(
-        "VHMODELS_IMAGE_PATH", "vhmodels-nicheformer.sif"
-    )
-
-with vhmodels.load_model(**load_kwargs) as model:
+with vhmodels.load_model(project="nicheformer") as model:
     embeddings = model.embed(
         input={
             "technology_mean": str(data_dir / "xenium_mean_script.npy"),

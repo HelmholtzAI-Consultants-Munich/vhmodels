@@ -1,26 +1,4 @@
-"""Pydantic schema for model manifests.
-
-A model directory under ``vhmodels/models/<Model>`` is described by two kinds
-of on-disk JSON documents, validated by the classes below:
-
-- ``model.json``    -> :class:`ModelManifest`   (identity, implementation,
-  runtimes, default sources -- shared by every variant)
-- ``manifests/<variant>.json`` -> :class:`VariantManifest` (per-variant
-  overrides, usually just the variant id)
-
-:class:`vhmodels.models.registry.Registry` merges the two into one
-:class:`ResolvedManifest` per ``(project, variant)`` pair. ``sources`` is a
-dict of named, independently-typed resources (``huggingface``, ``torch_hub``,
-``url``, ``git``, ``local``, ``python_package``); string fields inside a
-source may contain a ``{variant}`` placeholder, substituted by the registry
-during resolution.
-
-This module is only imported host-side (CLI, ``Registry``) and by each real
-model's own ``model.py``. ``vhmodels.vh_checker.base`` and ``worker`` -- which
-run inside every isolated model process, including dependency-free test
-fixtures -- must not import it; they use the stdlib-only
-:mod:`vhmodels.models.discovery` instead.
-"""
+"""Pydantic schema of ``model.json`` and ``manifests/<variant>.json``; host-side only."""
 
 from typing import Annotated, Dict, List, Literal, Optional, Union
 
@@ -93,10 +71,7 @@ Source = Annotated[
 
 
 class UvRuntime(_Strict):
-    """uv dependency spec of the model's images.
-
-    The Python version is not per model: see ``utils.uv_utils.MODEL_PYTHON``.
-    """
+    """uv dependency spec of the model's images; the Python is ``uv_utils.MODEL_PYTHON``."""
 
     requirements: str
     exclude: Optional[str] = None
@@ -134,13 +109,7 @@ class ModelIdentity(_Strict):
 
 
 class ModelInput(_Strict):
-    """Shape of the ``input`` that ``embed`` and ``predict`` take.
-
-    - ``sequences``: list of strings (SMILES, amino-acid sequences)
-    - ``file``: one path
-    - ``images``: an image path, a folder path or a list of image paths
-    - ``named_files``: dict of paths with exactly the names in ``keys``
-    """
+    """Shape of the ``input`` of ``embed`` and ``predict``: sequences, file, images or named_files."""
 
     type: Literal["sequences", "file", "images", "named_files"]
     keys: Optional[List[str]] = None
@@ -183,12 +152,7 @@ class Implementation(_Strict):
 
 
 class CardFields(_Strict):
-    """Catalog fields read from a Hugging Face model card.
-
-    On the card they are the ``license``, ``vh_modality``, ``vh_citation`` and
-    ``vh_developer`` metadata keys. Here, as ``card.overrides``, they fill or
-    correct a card that cannot be edited, e.g. an external model's.
-    """
+    """Catalog fields of a model card; as ``card.overrides`` they fill gaps in an external card."""
 
     license: Optional[str] = None
     modality: Optional[str] = None

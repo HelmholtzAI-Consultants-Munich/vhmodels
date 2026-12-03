@@ -1,7 +1,4 @@
-"""Persistent worker that loads one model and serves it over a Unix socket.
-
-The host reaches it through the ``request`` relay inside the Apptainer instance.
-"""
+"""Persistent worker that loads one model in its Apptainer instance and serves a Unix socket."""
 
 import argparse
 from contextlib import contextmanager

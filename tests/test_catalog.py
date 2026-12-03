@@ -1,8 +1,4 @@
-"""Tests for the model catalog (``vhmodels.models.catalog``) with stand-in cards.
-
-The real cards live on Hugging Face; ``collect`` takes the card reader as an
-argument, so these tests run offline against the repository's manifests.
-"""
+"""Catalog tests with stand-in model cards, so they run offline."""
 
 from vhmodels.models import catalog
 from vhmodels.models.registry import REGISTRY

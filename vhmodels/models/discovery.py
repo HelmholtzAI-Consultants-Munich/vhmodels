@@ -1,13 +1,4 @@
-"""Dependency-free discovery of model directories and their class_path.
-
-``vhmodels.vh_checker.base.BaseModel.get_class`` runs inside every isolated
-model worker -- including dependency-free test fixtures with no third-party
-packages installed at all (see ``tests/fixtures/persistent_worker``). This
-module therefore only uses the standard library; the Pydantic-validated
-manifest schema lives in :mod:`vhmodels.models.schema` and is used by
-:mod:`vhmodels.models.registry` instead, which nothing in the worker path
-imports.
-"""
+"""Finds model folders and their ``class_path`` with the standard library only, for workers."""
 
 import json
 import sys

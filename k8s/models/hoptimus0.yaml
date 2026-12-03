@@ -1,15 +1,5 @@
-# Ray worker node that runs H-Optimus-0's image; same layout as mole.yaml,
-# which explains it. The model is gated on Hugging Face: HF_TOKEN comes from
-# the Secret vhmodels-hf-token, a read token of an account that accepted the
-# model's conditions (k8s/README.md, Setup). Without the Secret the pod does
-# not start.
-#
-# GPU: the worker takes the namespace's GPU. GPU nodes are tainted so that only
-# pods that tolerate the taint land there. The Serve app and one Ray job share
-# the GPU (model.json: runtimes.ray.num_gpus 0.5).
-# Memory: the Serve replica keeps ~4GB in host memory after moving the model to
-# the GPU; a Ray job loading the 4.5GB checkpoint takes about twice its size
-# next to it (12Gi ran out).
+# Ray worker that runs H-Optimus-0's image on the GPU.
+# The gated model needs HF_TOKEN from the Secret vhmodels-hf-token.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -50,10 +40,7 @@ spec:
             - --labels=vhmodels/project=hoptimus0
             - --block
           env:
-            - name: VHMODELS_IMAGE_NODES
-              value: "1"
-            # Ray token auth: Ray's ports, not Serve's routes, need the token
-            # in the Secret vhmodels-ray-token (k8s/README.md, Setup).
+            # Ray's ports need the Ray token; Serve's routes do not.
             - name: RAY_AUTH_MODE
               value: token
             - name: RAY_AUTH_TOKEN

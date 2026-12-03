@@ -1,10 +1,5 @@
-# Ray worker node that runs ProtTrans's image; same layout as mole.yaml, which
-# explains it.
-#
-# Memory and volume fit the BERT, ALBERT, XLNet and ELECTRA variants (13GB of
-# checkpoints together). The T5 variants do not fit: their checkpoints are
-# 11GB (xl) and 45GB (xxl), which is why the test (run.sh) does not run
-# examples/prottrans.py (prot_t5_xxl_bfd).
+# Ray worker that runs ProtTrans's image.
+# Fits every variant except T5, whose checkpoints are too large.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -43,10 +38,7 @@ spec:
             - --labels=vhmodels/project=prottrans
             - --block
           env:
-            - name: VHMODELS_IMAGE_NODES
-              value: "1"
-            # Ray token auth: Ray's ports, not Serve's routes, need the token
-            # in the Secret vhmodels-ray-token (k8s/README.md, Setup).
+            # Ray's ports need the Ray token; Serve's routes do not.
             - name: RAY_AUTH_MODE
               value: token
             - name: RAY_AUTH_TOKEN
@@ -54,8 +46,7 @@ spec:
                 secretKeyRef: {name: vhmodels-ray-token, key: RAY_AUTH_TOKEN}
             - name: HF_HOME
               value: /cache/huggingface
-            # As on Slurm: transformers otherwise asks the Hub to convert the
-            # .bin checkpoints to safetensors.
+            # Stops transformers from asking the Hub to convert .bin checkpoints.
             - name: DISABLE_SAFETENSORS_CONVERSION
               value: "true"
             - name: OMP_NUM_THREADS

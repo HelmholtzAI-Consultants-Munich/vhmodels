@@ -1,6 +1,7 @@
 """Host-side ``load_model()`` and the ``ModelProxy`` for Apptainer."""
 
 import json
+import os
 from pathlib import Path
 
 from vhmodels.vh_checker.backends import ApptainerBackend
@@ -28,23 +29,26 @@ def _resolve_resources(project, model):
     return _get_registry().resolve_resources(project, model)
 
 
-def resolve_ray_model(project, model=None, image_path=None):
-    """Find a Ray model's image; return its variant, resources and image."""
-    from vhmodels.vh_ray.envs import image_dir_path, image_nodes
+def find_image(project, image_path=None):
+    """Return ``image_path``, else ``$VHMODELS_IMAGE_DIR/vhmodels-<project>.sif``, else ``./vhmodels-<project>.sif``."""
+    if image_path is None:
+        image_dir = os.environ.get("VHMODELS_IMAGE_DIR")
+        image_path = Path(image_dir or ".") / f"vhmodels-{project}.sif"
+    return Path(image_path).expanduser().resolve()
 
-    if image_nodes():
+
+def resolve_ray_model(project, model=None, image_path=None):
+    """Return a Ray model's variant, resources and image (None on image nodes)."""
+    from vhmodels.vh_ray import envs
+
+    if envs.image_nodes():
         # The model's image nodes share no filesystem with the driver, so the
         # actor resolves the sources there (resources=None).
         if image_path is not None:
-            raise ValueError("image_path cannot be used with VHMODELS_IMAGE_NODES=1.")
+            raise ValueError("image_path cannot be used on a cluster of image nodes.")
         return _get_registry().resolve(project, model).variant, None, None
 
-    image_path = image_path or image_dir_path(project)
-    if image_path is None:
-        raise RuntimeError(
-            f"No image for '{project}': pass image_path= or set VHMODELS_IMAGE_DIR."
-        )
-    image_path = Path(image_path).expanduser().resolve()
+    image_path = find_image(project, image_path)
     if not image_path.is_file():
         raise RuntimeError(f"Apptainer image '{image_path}' does not exist.")
     variant, resources = _resolve_resources(project, model)
@@ -179,12 +183,15 @@ class ModelProxy:
 def load_model(
     project,
     model=None,
-    runtime="apptainer",
+    runtime=None,
     image_path=None,
     ray_options=None,
     timeout=DEFAULT_TIMEOUT,
     **load_kwargs,
 ):
+    runtime = runtime or os.environ.get("VHMODELS_RUNTIME", "apptainer")
+    if "device" not in load_kwargs and os.environ.get("VHMODELS_DEVICE"):
+        load_kwargs["device"] = os.environ["VHMODELS_DEVICE"]
     registry = _get_registry()
     if not registry.has_model(project):
         raise ValueError(f"Model '{project}' not found.")
@@ -210,11 +217,9 @@ def load_model(
     if ray_options is not None:
         raise ValueError("ray_options can only be used with runtime='ray'.")
 
-    # Resolve now so a later chdir cannot select another image.
-    image_path = Path(image_path or f"vhmodels-{project}.sif").expanduser().resolve()
     return ModelProxy(
         project=project,
-        image_path=str(image_path),
+        image_path=str(find_image(project, image_path)),
         model=model,
         timeout=timeout,
         load_kwargs=load_kwargs,

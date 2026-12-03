@@ -58,9 +58,8 @@ TORCH_HOME="$(realpath -e "${TORCH_HOME}")"
 IMAGE_PATH="${IMAGE_DIR}/vhmodels-${MODEL}.sif"
 
 export VHMODELS_RUNTIME="apptainer"
-export VHMODELS_IMAGE_PATH="${IMAGE_PATH}"
+export VHMODELS_IMAGE_DIR="${IMAGE_DIR}"
 
-# Use a stable working directory regardless of where sbatch was called.
 OUTPUT_DIR="$(jq -r '.OUTPUT_DIR // empty' "${CONFIG_FILE}")"
 if [[ -z "${OUTPUT_DIR}" ]]; then
     OUTPUT_DIR="$(dirname "${CONFIG_FILE}")/output"
@@ -89,6 +88,7 @@ if [[ -n "${VHMODELS_DATA_DIR:-}" ]]; then
     BINDS+=",${VHMODELS_DATA_DIR}:${VHMODELS_DATA_DIR}"
 fi
 export APPTAINER_BINDPATH="${APPTAINER_BINDPATH:+${APPTAINER_BINDPATH},}${BINDS}"
+# Use a stable working directory regardless of where sbatch was called.
 cd "${OUTPUT_DIR}"
 
 if ! "${PYTHON_BIN}" -c 'import vhmodels; print("Using vhmodels from", vhmodels.__file__)'; then

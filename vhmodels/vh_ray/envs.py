@@ -1,21 +1,20 @@
 """Where a model's Ray actor runs: its Apptainer image, or its image's nodes on Kubernetes."""
 
-import os
 import shlex
-from pathlib import Path
 
-
-def image_dir_path(project):
-    """Return the model's image in ``$VHMODELS_IMAGE_DIR``, or None if that is unset."""
-    root = os.environ.get("VHMODELS_IMAGE_DIR")
-    if not root:
-        return None
-    return Path(root).expanduser().resolve() / f"vhmodels-{project}.sif"
+IMAGE_NODES_LABEL = "vhmodels/image-nodes"
 
 
 def image_nodes():
-    """Whether each model runs on Ray nodes started from its OCI image (Kubernetes)."""
-    return os.environ.get("VHMODELS_IMAGE_NODES") == "1"
+    """Whether the cluster's head carries ``vhmodels/image-nodes=true``: each model runs on nodes started from its image."""
+    import ray
+
+    if not ray.is_initialized():
+        ray.init()
+    return any(
+        node["Alive"] and node["Labels"].get(IMAGE_NODES_LABEL) == "true"
+        for node in ray.nodes()
+    )
 
 
 def image_node_selector(project):

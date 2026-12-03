@@ -1,5 +1,4 @@
-# Ray worker node that runs Hyformer's image; same layout as mole.yaml, which
-# explains it. The checkpoints of all four variants are 1.3GB.
+# Ray worker that runs Hyformer's image.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -38,10 +37,7 @@ spec:
             - --labels=vhmodels/project=hyformer
             - --block
           env:
-            - name: VHMODELS_IMAGE_NODES
-              value: "1"
-            # Ray token auth: Ray's ports, not Serve's routes, need the token
-            # in the Secret vhmodels-ray-token (k8s/README.md, Setup).
+            # Ray's ports need the Ray token; Serve's routes do not.
             - name: RAY_AUTH_MODE
               value: token
             - name: RAY_AUTH_TOKEN

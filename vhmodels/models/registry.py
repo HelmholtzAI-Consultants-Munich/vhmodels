@@ -1,18 +1,4 @@
-"""Discovers, validates, and resolves model manifests.
-
-``Registry`` combines each model's ``model.json`` with one of its
-``manifests/<variant>.json`` files into a single, fully validated
-:class:`~vhmodels.models.schema.ResolvedManifest`. String fields inside a
-resolved source may reference ``{variant}``, substituted with the requested
-variant id (see ``ProtTrans/model.json``'s ``"repo_id": "virtual-human-chc/
-{variant}"`` for the canonical example).
-
-This module requires Pydantic and is only imported host-side (CLI, the
-subprocess launcher in ``vh_checker.factory``) and by each real model's own
-``model.py``, executing inside its already dependency-heavy environment. It
-is never imported by ``vh_checker.base`` or ``vh_checker.worker``, which must
-keep working in dependency-free workers -- see :mod:`vhmodels.models.discovery`.
-"""
+"""Merges ``model.json`` with one ``manifests/<variant>.json`` into a ``ResolvedManifest``. """
 
 import json
 import sys
@@ -155,7 +141,5 @@ class Registry:
         return VariantManifest.model_validate(raw)
 
 
-# Eagerly discovered singleton, mirroring the previous module-level
-# ``MODEL_REGISTRY``. Host-side code (CLI, factory) shares this instance;
-# tests construct their own ``Registry(models_dir=...)`` to isolate fixtures.
+# Shared by the CLI and the factory; tests build their own Registry(models_dir=...).
 REGISTRY = Registry()

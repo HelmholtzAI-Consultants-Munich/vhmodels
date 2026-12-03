@@ -1,8 +1,4 @@
-"""Tests for the manifest schema, Registry, and SourceResolver.
-
-The flow under test: model.json + manifests/<variant>.json ->
-Registry.resolve() -> ResolvedManifest -> SourceResolver -> local resources.
-"""
+"""Tests for the manifest schema, Registry and SourceResolver."""
 
 import ast
 import hashlib

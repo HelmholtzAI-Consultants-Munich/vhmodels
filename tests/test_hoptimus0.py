@@ -33,17 +33,13 @@ def test_example_script_passes_tiff_to_model(monkeypatch, tmp_path):
         return FakeModel()
 
     monkeypatch.setattr(vhmodels, "load_model", fake_load_model)
-    monkeypatch.setenv("VHMODELS_RUNTIME", "apptainer")
-    monkeypatch.setenv("VHMODELS_IMAGE_PATH", "test-hoptimus0.sif")
     monkeypatch.chdir(tmp_path)
 
     runpy.run_path(str(_EXAMPLE_SCRIPT), run_name="__main__")
 
     assert received["input"] == str(_EXAMPLE_TILE)
     assert received["batch_size"] == 1
-    assert received["load_kwargs"]["project"] == "hoptimus0"
-    assert received["load_kwargs"]["runtime"] == "apptainer"
-    assert received["load_kwargs"]["image_path"] == "test-hoptimus0.sif"
+    assert received["load_kwargs"] == {"project": "hoptimus0"}
     output = (tmp_path / "output" / "hoptimus0_embeddings.txt").read_text()
     assert "embedding1:" in output
     assert "[0.1, 0.2]" in output

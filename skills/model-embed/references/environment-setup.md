@@ -56,7 +56,7 @@ the user's home directory so Lima can access it. This cache reduces repeated
 downloads; rebuilding still creates and compresses a complete SIF, so it does
 not reduce the image size.
 
-Then `load_model(...)` from the folder with the image, or pass `image_path=`.
+Then `load_model(...)`: it finds `vhmodels-<project>.sif` in `image_path=`, `$VHMODELS_IMAGE_DIR` or the current folder.
 
 Definition template: `vhmodels/envs/Apptainer` in the repository checkout.
 
