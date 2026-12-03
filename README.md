@@ -34,10 +34,11 @@ with vhmodels.load_model(project="dinobloom", model="s") as model:
 
 | `runtime` | Install | Prepare a model | Runs on |
 | --- | --- | --- | --- |
-| `"conda"` (default) | [Miniforge](https://conda-forge.org/download/) | `vh-checker create-env <project>` | Linux; some models on macOS |
-| `"apptainer"` | Apptainer; on macOS `brew install lima` | `vh-checker create-apptainer-image <project>`, or [pull the image](slurm/README.md#images) | Linux, HPC; macOS on CPU |
+| `"apptainer"` (default) | Apptainer; on macOS `brew install lima` | `vh-checker create-apptainer-image <project>`, or [pull the image](slurm/README.md#images) | Linux, HPC; macOS on CPU |
+| `"conda"` | [Miniforge](https://conda-forge.org/download/) | `vh-checker create-env <project>` | Linux; some models on macOS |
 | `"ray"` | [docs/ray.md](docs/ray.md) | [docs/ray.md](docs/ray.md) | Slurm, Kubernetes (experimental) |
 
+- **Timeout.** Each request to the model, loading included, fails after 600 s; pass `timeout=` to `load_model` to change it.
 - **Apptainer** uses `vhmodels-<project>.sif` in the current directory; pass `image_path=` for another one. Set `APPTAINER_NV=1` to use an NVIDIA GPU. Inputs outside Apptainer's default mounts need `APPTAINER_BINDPATH`, set before the first `embed()`.
 - **Images.** Every model has an image on GHCR, `ghcr.io/helmholtzai-consultants-munich/vhmodels-<project>`, tagged `ray` (from the `ray` branch).
 

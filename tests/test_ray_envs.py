@@ -1,4 +1,4 @@
-"""Unit tests for the Ray runtime: model venvs, actor and options; none need Ray."""
+"""Unit tests for the Ray runtime: model venvs, actor, options and Serve; only the Serve tests need Ray."""
 
 import importlib.util
 import os
@@ -10,13 +10,13 @@ import pytest
 from click.testing import CliRunner
 
 from vhmodels.models.registry import REGISTRY
-from vhmodels.utils.uv_utils import UvSpec, model_uv_spec
+from vhmodels.utils.uv_utils import MODEL_PYTHON, RAY_VERSION, UvSpec, model_uv_spec
 from vhmodels.vh_checker import cli, factory
 from vhmodels.vh_checker.base import BaseModel
 from vhmodels.vh_ray import client, envs
 from vhmodels.vh_ray.actor import ModelActor, hide_paths
 
-_VERSIONS = {"python": "3.11.15", "ray": "2.59.0"}
+_VERSIONS = {"python": MODEL_PYTHON, "ray": RAY_VERSION}
 
 
 @pytest.fixture(autouse=True)
@@ -53,7 +53,7 @@ def test_build_commands_mirror_the_image_build(tmp_path):
         "venv",
         "--managed-python",
         "--python",
-        "3.11.15",
+        MODEL_PYTHON,
         str(tmp_path),
     ]
     assert commands[1] == [
@@ -61,7 +61,7 @@ def test_build_commands_mirror_the_image_build(tmp_path):
         "--torch-backend", "cu118",
         "--excludes", str(spec.exclude_path),
         "--requirements", str(spec.requirements_path),
-        "ray[serve]==2.59.0", "python-multipart",
+        f"ray[serve]=={RAY_VERSION}", "python-multipart",
     ]  # fmt: skip
     assert commands[2][-1] == "/repo"
     assert commands[3][-1].endswith("vhmodels.models.Hyformer.model")
@@ -72,7 +72,7 @@ def test_build_commands_without_spec_install_only_ray(tmp_path):
 
     assert commands[1][-3:] == [
         "--compile-bytecode",
-        "ray[serve]==2.59.0",
+        f"ray[serve]=={RAY_VERSION}",
         "python-multipart",
     ]
     assert commands[3][-1] == "import ray, vhmodels.vh_ray.actor"
@@ -192,6 +192,7 @@ def test_load_model_checks_venv_and_resolves_on_the_host(monkeypatch):
             "resources": resources,
             "load_kwargs": {},
             "ray_options": {"num_cpus": 2},
+            "timeout": factory.DEFAULT_TIMEOUT,
             "image_path": None,
             "model_input": REGISTRY.get_model("hyformer").implementation.input,
         }
@@ -265,6 +266,13 @@ def test_load_model_with_image_skips_the_venv(monkeypatch, tmp_path):
         image,
         tmp_path / "vhmodels-mole.sif",
     ]
+
+
+@pytest.mark.parametrize(
+    ("project", "share"), [("mole", 0.25), ("hoptimus0", 0.5), ("prottrans", 1)]
+)
+def test_actor_options_request_the_models_gpu_share(project, share):
+    assert client._actor_options(project, {"device": "cuda:0"})["num_gpus"] == share
 
 
 def test_ray_options_override_actor_defaults():
@@ -441,7 +449,7 @@ def test_serve_returns_model_input_errors_as_http_errors(error, status):
 # --- Image nodes (Kubernetes) ---------------------------------------------------
 
 
-@pytest.mark.parametrize(("device", "num_gpus"), [("cuda:0", 1), ("auto", 0)])
+@pytest.mark.parametrize(("device", "num_gpus"), [("cuda:0", 0.25), ("auto", 0)])
 def test_image_nodes_place_the_actor_by_label(monkeypatch, device, num_gpus):
     monkeypatch.setenv("VHMODELS_IMAGE_NODES", "1")
 

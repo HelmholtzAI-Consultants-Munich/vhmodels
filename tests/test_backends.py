@@ -108,7 +108,7 @@ def test_apptainer_lima_env_binds_host_home(monkeypatch, tmp_path):
     assert env["APPTAINER_BINDPATH"] == f"/data,{tmp_path.resolve()}"
 
 
-def test_apptainer_lima_prepare_requires_shared_workdir(monkeypatch):
+def test_apptainer_lima_rejects_unshared_request_cwd(monkeypatch):
     monkeypatch.setattr(lima_utils, "is_lima_shared_path", lambda path: True)
     monkeypatch.setattr(
         lima_utils,

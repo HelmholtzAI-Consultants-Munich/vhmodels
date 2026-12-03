@@ -15,7 +15,7 @@ default_data_dir = Path(__file__).resolve().parent.parent / "example_data"
 data_dir = Path(os.environ.get("VHMODELS_DATA_DIR", str(default_data_dir)))
 output_dir = Path(os.environ.get("VHMODELS_OUTPUT_DIR", "output"))
 
-runtime = os.environ.get("VHMODELS_RUNTIME", "conda")
+runtime = os.environ.get("VHMODELS_RUNTIME", "apptainer")
 load_kwargs = {
     "project": "hoptimus0",
     "runtime": runtime,

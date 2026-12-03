@@ -120,6 +120,7 @@ def test_render_lists_every_model_and_variant():
         for variant in model.variants:
             assert f"| `{variant.id}` |" in text
     assert text.count("**Access:** gated") == 1
+    assert "| `sequences` | `list[str]` | Hyformer, ProtTrans |" in text
     assert (
         "| `s` | 22M | [virtual-human-chc/DinoBloom]"
         "(https://huggingface.co/virtual-human-chc/DinoBloom) |"

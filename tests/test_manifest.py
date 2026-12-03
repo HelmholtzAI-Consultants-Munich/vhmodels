@@ -37,6 +37,12 @@ _REAL_MODELS = [
 # --- schema: the repository's own validation rules --------------------------
 
 
+@pytest.mark.parametrize("num_gpus", [0, -0.5])
+def test_ray_gpu_share_must_be_positive(num_gpus):
+    with pytest.raises(ValidationError):
+        Runtimes.model_validate({"ray": {"num_gpus": num_gpus}})
+
+
 def test_apptainer_runtime_requires_uv_spec():
     with pytest.raises(ValidationError, match="requires runtimes.uv"):
         Runtimes.model_validate({"apptainer": {"platform": "linux-x86_64"}})

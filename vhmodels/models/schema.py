@@ -116,10 +116,15 @@ class ApptainerRuntime(_Strict):
     platform: str
 
 
+class RayRuntime(_Strict):
+    num_gpus: float = Field(default=1, gt=0)
+
+
 class Runtimes(_Strict):
     conda: Optional[CondaRuntime] = None
     uv: Optional[UvRuntime] = None
     apptainer: Optional[ApptainerRuntime] = None
+    ray: Optional[RayRuntime] = None
 
     @model_validator(mode="after")
     def _apptainer_needs_uv(self):

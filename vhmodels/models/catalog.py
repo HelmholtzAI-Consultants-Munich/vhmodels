@@ -234,13 +234,6 @@ def _input(manifest):
     return spec.type
 
 
-def _load_call(model):
-    first = model.variants[0].id if model.variants else None
-    if len(model.variants) == 1:
-        return f'vhmodels.load_model(project="{model.project}")'
-    return f'vhmodels.load_model(project="{model.project}", model="{first}")'
-
-
 def render(models):
     """Return the catalog Markdown for the models returned by :func:`collect`."""
     lines = [HEADER.rstrip("\n"), ""]
@@ -309,12 +302,4 @@ def render(models):
                 else "—"
             )
             lines.append(_row([f"`{variant.id}`", variant.params or "—", card]))
-        lines += [
-            "",
-            "```python",
-            "import vhmodels",
-            "",
-            f"model = {_load_call(model)}",
-            "```",
-        ]
     return "\n".join(lines) + "\n"

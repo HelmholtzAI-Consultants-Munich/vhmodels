@@ -6,7 +6,7 @@
 #
 # GPU: the worker takes the namespace's GPU. GPU nodes are tainted so that only
 # pods that tolerate the taint land there. The Serve app and one Ray job share
-# the GPU (serve.yaml: num_gpus 0.5).
+# the GPU (model.json: runtimes.ray.num_gpus 0.5).
 # Memory: the Serve replica keeps ~4GB in host memory after moving the model to
 # the GPU; a Ray job loading the 4.5GB checkpoint takes about twice its size
 # next to it (12Gi ran out).

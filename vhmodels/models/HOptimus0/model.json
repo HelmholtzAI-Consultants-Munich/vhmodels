@@ -31,7 +31,8 @@
       "requirements": "requirements.linux-x86_64.txt",
       "torch_backend": "cu126"
     },
-    "apptainer": { "platform": "linux-x86_64" }
+    "apptainer": { "platform": "linux-x86_64" },
+    "ray": { "num_gpus": 0.5 }
   },
   "sources": {
     "checkpoint": {

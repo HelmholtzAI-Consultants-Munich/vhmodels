@@ -40,9 +40,6 @@ data:
         args:
           project: hoptimus0
           device: cuda:0
-          # Half the GPU, so that a Ray job can use the other half.
-          ray_options:
-            num_gpus: 0.5
       - name: hyformer
         route_prefix: /hyformer
         import_path: vhmodels.vh_ray.serve.deployment:build_app

@@ -80,10 +80,11 @@ WORKER_PORT=$((30000 + (SLURM_JOB_ID % 500) * 40))
 DASHBOARD_PORT=$((8000 + SLURM_JOB_ID % 1000))
 SERVE_PORT=$((61000 + SLURM_JOB_ID % 1000))
 HEAD_NODE="$(hostname)"
-echo "Ray cluster on ${HEAD_NODE} with ${SLURM_GPUS_ON_NODE} GPU(s); submit jobs with:"
-echo "  RAY_AUTH_MODE=token RAY_ADDRESS=http://${HEAD_NODE}:${DASHBOARD_PORT} ray job submit -- python <script>"
-echo "Ray Serve: RAY_DASHBOARD_ADDRESS=http://${HEAD_NODE}:${DASHBOARD_PORT} serve deploy <config.yaml>"
-echo "  HTTP: http://${HEAD_NODE}:${SERVE_PORT}"
+ENV_FILE="${HOME}/.vhmodels/ray-cluster.env"
+echo "Ray cluster on ${HEAD_NODE} with ${SLURM_GPUS_ON_NODE} GPU(s)"
+echo "  Dashboard and Ray Jobs: http://${HEAD_NODE}:${DASHBOARD_PORT}"
+echo "  Ray Serve HTTP:         http://${HEAD_NODE}:${SERVE_PORT}"
+echo "Connect on the login node with: source ${ENV_FILE}"
 
 ray start --head \
     --port="${RAY_PORT}" \
@@ -104,5 +105,14 @@ serve start --address="${HEAD_NODE}:${RAY_PORT}" \
 if [[ -n "${SERVE_CONFIG}" ]]; then
     serve deploy --address="http://${HEAD_NODE}:${DASHBOARD_PORT}" "${SERVE_CONFIG}"
 fi
+
+mkdir -p "$(dirname "${ENV_FILE}")"
+cat > "${ENV_FILE}" <<EOF
+export RAY_ADDRESS=http://${HEAD_NODE}:${DASHBOARD_PORT}
+export RAY_DASHBOARD_ADDRESS=http://${HEAD_NODE}:${DASHBOARD_PORT}
+export RAY_AUTH_MODE=token
+export VHMODELS_SERVE_URL=http://${HEAD_NODE}:${SERVE_PORT}
+EOF
+
 # Keep the cluster up until `scancel` or the time limit.
 sleep infinity

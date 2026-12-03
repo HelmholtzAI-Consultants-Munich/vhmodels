@@ -70,8 +70,7 @@ test_spec() {
             read -r -d '' SCRIPT <<EOF || true
 import vhmodels
 
-with vhmodels.load_model(project="hoptimus0", runtime="ray", device="cuda:0",
-                         ray_options={"num_gpus": 0.5}) as model:
+with vhmodels.load_model(project="hoptimus0", runtime="ray", device="cuda:0") as model:
     print("GPU", model.info()["cuda_visible_devices"])
     embeddings = model.embed(input="${FILES[0]}", batch_size=1)
 print(len(embeddings), "embedding of dimension", len(embeddings[0]))

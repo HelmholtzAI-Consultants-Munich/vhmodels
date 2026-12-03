@@ -32,7 +32,7 @@ variants = {
     "hyformer_peptides_34M_MIC": peptides,
 }
 
-runtime = os.environ.get("VHMODELS_RUNTIME", "conda")
+runtime = os.environ.get("VHMODELS_RUNTIME", "apptainer")
 load_kwargs = {
     "project": "hyformer",
     "runtime": runtime,

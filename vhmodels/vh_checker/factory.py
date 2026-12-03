@@ -105,7 +105,7 @@ class ModelProxy:
         project,
         env_name,
         model=None,
-        runtime="conda",
+        runtime="apptainer",
         timeout=DEFAULT_TIMEOUT,
         load_kwargs=None,
         model_input=None,
@@ -204,9 +204,10 @@ class ModelProxy:
 def load_model(
     project,
     model=None,
-    runtime="conda",
+    runtime="apptainer",
     image_path=None,
     ray_options=None,
+    timeout=DEFAULT_TIMEOUT,
     **load_kwargs,
 ):
     registry = _get_registry()
@@ -237,6 +238,7 @@ def load_model(
             resources=resources,
             load_kwargs=load_kwargs,
             ray_options=ray_options,
+            timeout=timeout,
             image_path=image_path,
             model_input=model_input,
         )
@@ -248,6 +250,7 @@ def load_model(
         env_name=env_name,
         model=model,
         runtime=runtime,
+        timeout=timeout,
         load_kwargs=load_kwargs,
         model_input=model_input,
     )

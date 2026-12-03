@@ -16,20 +16,25 @@ def terminate_process_group(process):
         process.wait()
         return
 
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(process_group, sig)
-        except ProcessLookupError:
-            process.wait()
-            return
-        try:
-            process.wait(timeout=5)
-            return
-        except subprocess.TimeoutExpired:
-            continue
-    raise RuntimeError(
-        f"Could not terminate model worker process group {process_group}."
-    )
+    _signal_group(process_group, signal.SIGTERM)
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    _signal_group(process_group, signal.SIGKILL)
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(
+            f"Could not terminate model worker process group {process_group}."
+        ) from None
+
+
+def _signal_group(process_group, sig):
+    try:
+        os.killpg(process_group, sig)
+    except ProcessLookupError:
+        pass
 
 
 def run_subprocess(command, payload, subprocess_env, timeout):

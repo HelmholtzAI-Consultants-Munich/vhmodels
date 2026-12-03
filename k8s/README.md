@@ -153,5 +153,5 @@ name, label (`vhmodels/project=<model id>`), resources and volume size. Then add
 its app to `serve.yaml` and its test to `test_spec` in `run.sh`.
 
 - **More memory** for bigger variants: raise `requests` and `limits` together.
-- **GPU workers** request `nvidia.com/gpu: 1`, tolerate the GPU nodes' taint and start Ray with `--num-gpus=1`, like `models/hoptimus0.yaml`. Their Serve app sets `device: cuda:0`, and `ray_options: {num_gpus: 0.5}` to leave half of the GPU to Ray jobs.
+- **GPU workers** request `nvidia.com/gpu: 1`, tolerate the GPU nodes' taint and start Ray with `--num-gpus=1`, like `models/hoptimus0.yaml`. Their Serve app sets `device: cuda:0`; the model's GPU share in `model.json` (`runtimes.ray.num_gpus`, 0.5 for H-Optimus-0) leaves the rest of the GPU to Ray jobs.
 - **Gated models** read `HF_TOKEN` from a Secret, like `models/hoptimus0.yaml`.

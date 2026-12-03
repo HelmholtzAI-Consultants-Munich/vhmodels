@@ -458,7 +458,7 @@ def create_ray_env(project, all_models, force):
 @click.option(
     "--runtime",
     type=click.Choice(["conda", "apptainer", "ray"]),
-    default="conda",
+    default="apptainer",
     show_default=True,
 )
 @click.option(

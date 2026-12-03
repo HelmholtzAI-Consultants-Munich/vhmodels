@@ -21,7 +21,7 @@ Host Python tooling (`uv`, `pip`, `poetry`) does **not** replace the model
 runtime. The uv executable used to build an Apptainer image is supplied inside
 the image build, so it is not a host requirement.
 
-## Install Miniforge (conda-forge) — default path
+## Install Miniforge (conda-forge) — for the Conda runtime
 
 Use **Miniforge**, not Anaconda Miniconda (`repo.anaconda.com` / `defaults` channel). Miniforge ships `conda` + `mamba` with conda-forge as default — avoids Anaconda licensing blocks at many orgs.
 
@@ -52,7 +52,7 @@ Base: `https://github.com/conda-forge/miniforge/releases/latest/download/`
 
 ## Apptainer runtime
 
-**Docker not supported.** Use Apptainer on HPC or when Conda is unavailable.
+**Docker not supported.** Apptainer is the default runtime.
 Linux/x86_64 hosts, including HPC systems, require Apptainer. macOS hosts
 require Lima instead; `vhmodels` automatically creates and reuses its Linux VM.
 Apple Silicon uses VZ and Rosetta's fast translation mode.
@@ -90,7 +90,7 @@ Definition template: `vhmodels/envs/Apptainer` in the repository checkout.
 
 ## Create model env (after Conda or Apptainer works)
 
-**Conda** (default):
+**Conda**:
 
 ```bash
 vh-checker create-env dinobloom    # → vhmodels-dinobloom

@@ -3,7 +3,12 @@
 import os
 import sys
 
-from vhmodels.vh_checker.factory import _unwrap_model_result, check_input
+from vhmodels.vh_checker.factory import (
+    DEFAULT_TIMEOUT,
+    _get_registry,
+    _unwrap_model_result,
+    check_input,
+)
 from vhmodels.vh_ray.actor import ModelActor
 from vhmodels.vh_ray.envs import (
     image_node_selector,
@@ -21,10 +26,16 @@ def _driver_paths():
     return paths
 
 
+def gpu_share(project):
+    """Return the model's GPU share, ``runtimes.ray.num_gpus`` (default 1)."""
+    ray_runtime = _get_registry().get_model(project).runtimes.ray
+    return ray_runtime.num_gpus if ray_runtime else 1
+
+
 def _actor_options(project, load_kwargs, ray_options=None, image_path=None):
-    """Run the actor in the model's venv or image, on a GPU for CUDA devices."""
+    """Run the actor in the model's venv or image, with its GPU share for CUDA devices."""
     gpu = str(load_kwargs.get("device", "auto")).startswith("cuda")
-    options = {"num_gpus": 1 if gpu else 0, **(ray_options or {})}
+    options = {"num_gpus": gpu_share(project) if gpu else 0, **(ray_options or {})}
     if image_nodes():
         # The node runs the model's image: its own Python is the model env.
         return {"label_selector": image_node_selector(project), **options}
@@ -45,7 +56,7 @@ class RayModelProxy:
         resources,
         load_kwargs=None,
         ray_options=None,
-        timeout=None,
+        timeout=DEFAULT_TIMEOUT,
         image_path=None,
         model_input=None,
     ):

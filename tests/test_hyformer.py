@@ -2,7 +2,6 @@
 from pathlib import Path
 
 import pytest
-import vhmodels
 
 from vhmodels.models.registry import REGISTRY
 
@@ -29,11 +28,9 @@ def test_registry_declares_all_variants():
 
 @pytest.mark.integration
 @pytest.mark.parametrize("variant", sorted(_VARIANTS))
-def test_hyformer_embed_inference(variant):
+def test_hyformer_embed_inference(load_model_or_skip, variant):
     inputs, dim = _VARIANTS[variant]
-    with vhmodels.load_model(
-        project="hyformer", model=variant, runtime="ray"
-    ) as model:
+    with load_model_or_skip("hyformer", variant) as model:
         result = model.embed(input=inputs, batch_size=2)
     assert len(result) == len(inputs)
     assert all(len(row) == dim for row in result)

@@ -6,6 +6,7 @@ import pytest
 from click.testing import CliRunner
 
 from vhmodels.utils import lima_utils
+from vhmodels.utils.uv_utils import MODEL_PYTHON, RAY_VERSION
 from vhmodels.vh_checker import cli, factory
 
 
@@ -169,9 +170,9 @@ def test_create_apptainer_image_uses_model_uv_dependencies(
 
     assert result.exit_code == 0
     assert f"models/{model_dir}/requirements.linux-x86_64.txt" in captured["definition"]
-    assert '"cpython-3.11.15-linux-x86_64-gnu"' in captured["definition"]
+    assert f'"cpython-{MODEL_PYTHON}-linux-x86_64-gnu"' in captured["definition"]
     assert (
-        'requirements.linux-x86_64.txt "ray[serve]==2.59.0" python-multipart'
+        f'requirements.linux-x86_64.txt "ray[serve]=={RAY_VERSION}" python-multipart'
         in captured["definition"]
     )
     if torch_backend is None:
@@ -239,7 +240,7 @@ def test_create_apptainer_image_uses_lima_and_amd64_on_macos(
     assert captured["command"][15] == str(output_path.resolve())
     assert captured["kwargs"]["cwd"].parent == output_path.parent
     assert "models/Hyformer/requirements.linux-x86_64.txt" in captured["definition"]
-    assert '"cpython-3.11.15-linux-x86_64-gnu"' in captured["definition"]
+    assert f'"cpython-{MODEL_PYTHON}-linux-x86_64-gnu"' in captured["definition"]
     assert "--torch-backend cu118" in captured["definition"]
 
 
@@ -299,13 +300,15 @@ def test_run_cli_forwards_options_and_reports_model_errors(monkeypatch, tmp_path
         def embed(self, data):
             raise RuntimeError("The Apptainer image does not exist.")
 
-    monkeypatch.setattr(factory, "load_model", lambda *args, **kwargs: FailingModel())
+    def failing_load_model(project, runtime, image_path):
+        captured["default_runtime"] = runtime
+        return FailingModel()
 
-    result = CliRunner().invoke(
-        cli.main,
-        ["run", "nicheformer", "{}", "--runtime", "apptainer"],
-    )
+    monkeypatch.setattr(factory, "load_model", failing_load_model)
 
+    result = CliRunner().invoke(cli.main, ["run", "nicheformer", "{}"])
+
+    assert captured["default_runtime"] == "apptainer"
     assert result.exit_code == 1
     assert "Error: The Apptainer image does not exist." in result.output
 
@@ -319,14 +322,14 @@ def test_image_spec_lists_oci_build_args():
         "vhmodels-hyformer",
         "vhmodels-prottrans",
     ]
-    assert specs[0]["tag"] == "1.0.0-ray2.59.0"
+    assert specs[0]["tag"] == f"1.0.0-ray{RAY_VERSION}"
     assert specs[0]["build_args"] == {
         "MODEL_DIR": "Hyformer",
         "REQUIREMENTS_FILE": "requirements.linux-x86_64.txt",
         "EXCLUDE_FILE": "requirements-exclude.linux-x86_64.txt",
         "TORCH_BACKEND": "cu118",
-        "PYTHON_VERSION": "3.11.15",
-        "RAY_VERSION": "2.59.0",
+        "PYTHON_VERSION": MODEL_PYTHON,
+        "RAY_VERSION": RAY_VERSION,
     }
     assert specs[1]["build_args"]["EXCLUDE_FILE"] == ""
     assert specs[1]["build_args"]["TORCH_BACKEND"] == ""
@@ -341,8 +344,8 @@ def test_image_spec_lists_the_model_free_head():
             "id": "head",
             "model_dir": "",
             "image": "vhmodels-head",
-            "tag": "ray2.59.0",
-            "build_args": {"PYTHON_VERSION": "3.11.15", "RAY_VERSION": "2.59.0"},
+            "tag": f"ray{RAY_VERSION}",
+            "build_args": {"PYTHON_VERSION": MODEL_PYTHON, "RAY_VERSION": RAY_VERSION},
         }
     ]
 

@@ -1,8 +1,10 @@
 # Unit tests for the parent side of the parent<->child handover protocol:
 # sentinel extraction and the process-group kill on timeout.
 import json
+import os
 import signal
 import subprocess
+import time
 
 import pytest
 
@@ -81,7 +83,7 @@ def test_unwrap_model_result():
 
 
 def test_run_subprocess_nonzero_exit_raises():
-    # 'false' exits 1 with no output.
+    # Exits 1 with no output.
     with pytest.raises(RuntimeError, match="exit 1"):
         _run_subprocess(
             ["sh", "-c", "exit 1"], payload="", subprocess_env=None, timeout=10
@@ -163,6 +165,42 @@ def test_terminate_group_escalates_sigterm_then_sigkill(monkeypatch):
     assert sent == [signal.SIGTERM, signal.SIGKILL]
 
 
+def _alive(pid):
+    state = subprocess.run(
+        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True
+    ).stdout.strip()
+    return bool(state) and not state.startswith("Z")
+
+
+def test_terminate_group_kills_descendants_that_outlive_the_leader(tmp_path):
+    child_pid_file = tmp_path / "child.pid"
+    process = subprocess.Popen(
+        [
+            "sh",
+            "-c",
+            '(trap "" TERM; exec sleep 60) & echo $! > "$1"; exec sleep 60',
+            "sh",
+            str(child_pid_file),
+        ],
+        start_new_session=True,
+    )
+    for _ in range(50):
+        if child_pid_file.exists() and child_pid_file.read_text().strip():
+            break
+        time.sleep(0.1)
+    child_pid = int(child_pid_file.read_text())
+
+    subprocess_utils.terminate_process_group(process)
+
+    for _ in range(50):
+        if not _alive(child_pid):
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(child_pid, signal.SIGKILL)
+        pytest.fail("A child that ignores SIGTERM outlived its process group.")
+
+
 def test_run_subprocess_interrupt_kills_process_group(monkeypatch):
     sent = []
 
@@ -189,7 +227,7 @@ def test_run_subprocess_interrupt_kills_process_group(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         _run_subprocess(["worker"], payload="", subprocess_env=None, timeout=10)
 
-    assert sent == [(4242, signal.SIGTERM)]
+    assert sent == [(4242, signal.SIGTERM), (4242, signal.SIGKILL)]
 
 
 # --- Persistent proxy path -------------------------------------------------
@@ -224,7 +262,7 @@ def test_modelproxy_conda_uses_one_manager_for_many_requests(monkeypatch, tmp_pa
     )
     monkeypatch.setattr(backends.CondaBackend, "is_available", lambda self: True)
 
-    model = load_model("dinobloom", model="s", device="cpu")
+    model = load_model("dinobloom", model="s", runtime="conda", device="cpu")
     assert model.embed("first", batch_size=2) == 1
     assert model.embed("second", batch_size=4) == 2
     embedding = [[0.1, 0.2], [0.3, 0.4]]
@@ -467,4 +505,11 @@ def test_modelproxy_apptainer_prepares_and_uses_lima(monkeypatch, tmp_path):
 
 def test_image_path_is_rejected_for_conda(tmp_path):
     with pytest.raises(ValueError, match="runtime='apptainer'"):
-        load_model("mole", image_path=tmp_path / "mole.sif")
+        load_model("mole", runtime="conda", image_path=tmp_path / "mole.sif")
+
+
+def test_load_model_defaults_to_apptainer(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    model = load_model("mole")
+    assert model.runtime == "apptainer"
+    assert model.backend.image_path == str(tmp_path.resolve() / "vhmodels-mole.sif")

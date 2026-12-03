@@ -20,12 +20,12 @@ as **model-search**).
 - **Miniforge / conda-forge** — not Anaconda Miniconda (org licensing blocks).
 - v0.1: **`embed`** for all models; `predict` only for MolE; `generate` is a stub.
 - First run: large downloads + GPU optional — warn user.
-- **Docker not supported.** Use Conda (default) or Apptainer.
+- **Docker not supported.** Use Apptainer (default) or Conda.
 
 ## Workflow
 
 ```
-package OK  →  conda OR apptainer  →  create-env | create-apptainer-image  →  load_model  →  embed
+package OK  →  apptainer OR conda  →  create-apptainer-image | create-env  →  load_model  →  embed
 ```
 
 1. **Package** — `vh-checker list` works? Stop. Else `pip install -e "<repo_root>.[cli]"`. Source: https://github.com/HelmholtzAI-Consultants-Munich/vhmodels/
@@ -67,7 +67,7 @@ model.embed(input={
     "data": "example_data/Nicheformer/preprocessed/Xenium_Preview_Human_Non_diseased_Lung_With_Add_on_FFPE_outs_sample-1000.h5ad",
 }, max_cells=4)  # omit max_cells to embed all cells
 
-model = vhmodels.load_model(project="mole", runtime="apptainer")
+model = vhmodels.load_model(project="mole", runtime="conda")
 ```
 
 Returns a list from subprocess JSON `output`. Example data: repo `example_data/`.

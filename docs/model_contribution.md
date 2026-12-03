@@ -85,7 +85,8 @@ Both JSON files are checked when the model loads; unknown fields are errors.
             "requirements": "requirements.linux-x86_64.txt",
             "torch_backend": "cu126"
         },
-        "apptainer": { "platform": "linux-x86_64" }
+        "apptainer": { "platform": "linux-x86_64" },
+        "ray": { "num_gpus": 0.25 }
     },
     "sources": {
         "weights": {
@@ -99,6 +100,7 @@ Both JSON files are checked when the model loads; unknown fields are errors.
 - **`implementation.input`** is what `embed` and `predict` take: `sequences`, `file`, `images`, or `named_files` with `keys` ([input types](../vhmodels/models/README.md#input-types)). Other shapes are rejected before your model runs; your model still checks the values (valid SMILES, image size, table columns).
 - **`supported_platforms`** must include `linux-x86_64`. Add `macos-arm64`, with its entry under `runtimes.conda.platforms`, only if you also add `environment.macos-arm64.yml`.
 - **`runtimes.uv`** is the dependency spec of the images and Ray venvs; `runtimes.apptainer` needs it. `torch_backend` (optional) selects the uv PyTorch backend. `exclude` (optional) names an excludes file.
+- **`runtimes.ray.num_gpus`** (optional, default 1) is the model's share of a GPU under Ray, e.g. `0.25` lets four copies share one GPU. Ray uses it for scheduling only; it does not limit GPU memory.
 - **`sources`** are the model's resources ([Sources](#sources)). vhmodels downloads them before the model loads.
 - **`card`** names the model card for the catalog ([Model card](#model-card)).
 

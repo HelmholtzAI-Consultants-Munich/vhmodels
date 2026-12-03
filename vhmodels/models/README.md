@@ -41,12 +41,6 @@ A ViT (Vision Transformer) built upon DINOv2 (Meta AI) and trained on data of si
 | `l` | 304M | [virtual-human-chc/DinoBloom](https://huggingface.co/virtual-human-chc/DinoBloom) |
 | `s` | 22M | [virtual-human-chc/DinoBloom](https://huggingface.co/virtual-human-chc/DinoBloom) |
 
-```python
-import vhmodels
-
-model = vhmodels.load_model(project="dinobloom", model="b")
-```
-
 ## HOptimus0
 
 H-Optimus-0 extracts 1536-dimensional features from H&E histology tiles with a 1.1B-parameter vision transformer.
@@ -61,12 +55,6 @@ H-Optimus-0 extracts 1536-dimensional features from H&E histology tiles with a 1
 | Variant | Parameters | Model card |
 | --- | --- | --- |
 | `default` | 1.1B | [bioptimus/H-optimus-0](https://huggingface.co/bioptimus/H-optimus-0) |
-
-```python
-import vhmodels
-
-model = vhmodels.load_model(project="hoptimus0")
-```
 
 ## Hyformer
 
@@ -85,12 +73,6 @@ A joint transformer-based model that unifies a generative decoder with a predict
 | `hyformer_peptides_34M` | 34M | [virtual-human-chc/hyformer_peptides_34M](https://huggingface.co/virtual-human-chc/hyformer_peptides_34M) |
 | `hyformer_peptides_34M_MIC` | 34M | [virtual-human-chc/hyformer_peptides_34M_MIC](https://huggingface.co/virtual-human-chc/hyformer_peptides_34M_MIC) |
 
-```python
-import vhmodels
-
-model = vhmodels.load_model(project="hyformer", model="hyformer_molecules_50M")
-```
-
 ## MolE
 
 MolE learns task-independent molecular representations of chemicals via Graph Isomorphism Networks (GINs).
@@ -105,12 +87,6 @@ MolE learns task-independent molecular representations of chemicals via Graph Is
 | --- | --- | --- |
 | `default` | — | [virtual-human-chc/MolE](https://huggingface.co/virtual-human-chc/MolE) |
 
-```python
-import vhmodels
-
-model = vhmodels.load_model(project="mole")
-```
-
 ## Nicheformer
 
 A transformer-based foundation model for single-cell and spatial omics.
@@ -124,12 +100,6 @@ A transformer-based foundation model for single-cell and spatial omics.
 | Variant | Parameters | Model card |
 | --- | --- | --- |
 | `default` | 49M | [virtual-human-chc/Nicheformer](https://huggingface.co/virtual-human-chc/Nicheformer) |
-
-```python
-import vhmodels
-
-model = vhmodels.load_model(project="nicheformer")
-```
 
 ## ProtTrans
 
@@ -156,9 +126,3 @@ State of the art pre-trained models for proteins.
 | `prot_t5_xxl_bfd` | 11B | [virtual-human-chc/prot_t5_xxl_bfd](https://huggingface.co/virtual-human-chc/prot_t5_xxl_bfd) |
 | `prot_t5_xxl_uniref50` | 11B | [virtual-human-chc/prot_t5_xxl_uniref50](https://huggingface.co/virtual-human-chc/prot_t5_xxl_uniref50) |
 | `prot_xlnet` | 409M | [virtual-human-chc/prot_xlnet](https://huggingface.co/virtual-human-chc/prot_xlnet) |
-
-```python
-import vhmodels
-
-model = vhmodels.load_model(project="prottrans", model="prot_albert")
-```
