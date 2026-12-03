@@ -3,7 +3,7 @@
 This repository contains the vhmodels package. Its goal is to unify access to multiple deep learning models developed at Helmholtz Munich.
 
 Each model lives in its own folder with its code, metadata and dependencies,
-and runs in its own environment. The [model catalog](vhmodels/models/README.md)
+and runs in its own Apptainer image. The [model catalog](vhmodels/models/README.md)
 lists all models and their variants.
 
 ## Installation
@@ -35,7 +35,6 @@ with vhmodels.load_model(project="dinobloom", model="s") as model:
 | `runtime` | Install | Prepare a model | Runs on |
 | --- | --- | --- | --- |
 | `"apptainer"` (default) | Apptainer; on macOS `brew install lima` | `vh-checker create-apptainer-image <project>`, or [pull the image](slurm/README.md#images) | Linux, HPC; macOS on CPU |
-| `"conda"` | [Miniforge](https://conda-forge.org/download/) | `vh-checker create-env <project>` | Linux; some models on macOS |
 | `"ray"` | [docs/ray.md](docs/ray.md) | [docs/ray.md](docs/ray.md) | Slurm, Kubernetes (experimental) |
 
 - **Timeout.** Each request to the model, loading included, fails after 600 s; pass `timeout=` to `load_model` to change it.

@@ -1,4 +1,4 @@
-"""Run Hyformer and ProtTrans concurrently as Ray actors, each in its own image or venv."""
+"""Run Hyformer and ProtTrans concurrently as Ray actors, each in its own image."""
 
 import os
 from pathlib import Path

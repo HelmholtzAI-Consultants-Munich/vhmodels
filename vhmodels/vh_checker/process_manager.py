@@ -16,10 +16,7 @@ from vhmodels.vh_checker.protocol import (
     MESSAGE_TYPE_KEY,
     PREDICT_MESSAGE_TYPE,
 )
-from vhmodels.vh_checker.transports import (
-    ApptainerWorkerTransport,
-    CondaWorkerTransport,
-)
+from vhmodels.vh_checker.transports import ApptainerWorkerTransport
 
 
 class ModelWorkerError(RuntimeError):
@@ -314,34 +311,3 @@ class ApptainerProcessManager(ModelProcessManager):
             )
         return None
 
-
-class CondaProcessManager(ModelProcessManager):
-    """Persistent manager using one directly connected Conda process."""
-
-    def __init__(
-        self,
-        backend,
-        project,
-        model,
-        load_kwargs,
-        timeout,
-        popen=None,
-        request_sender=None,
-        terminate_process=None,
-        resolve_resources=None,
-    ):
-        transport = CondaWorkerTransport(
-            backend,
-            popen=popen,
-            request_sender=request_sender,
-            terminate_process=terminate_process,
-        )
-        super().__init__(
-            transport=transport,
-            project=project,
-            model=model,
-            load_kwargs=load_kwargs,
-            timeout=timeout,
-            runtime_name="Conda",
-            resolve_resources=resolve_resources,
-        )

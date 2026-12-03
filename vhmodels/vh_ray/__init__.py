@@ -1,1 +1,1 @@
-"""Ray runtime: each model runs as a Ray actor inside its own uv venv."""
+"""Ray runtime: each model runs as a Ray actor in its own Apptainer image or image pod."""

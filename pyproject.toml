@@ -26,10 +26,9 @@ vhmodels = [
     "models/*/*.json",
     "models/*/manifests/*.json",
     "models/*/*.txt",
-    "models/*/*.yml",
 ]
 
 [tool.pytest.ini_options]
 markers = [
-    "integration: tests that require external runtimes, conda environments, model weights, downloads, or heavy model dependencies",
+    "integration: tests that require external runtimes, Apptainer images, model weights, downloads, or heavy model dependencies",
 ]

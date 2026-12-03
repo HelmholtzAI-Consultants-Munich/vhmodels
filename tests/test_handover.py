@@ -233,60 +233,6 @@ def test_run_subprocess_interrupt_kills_process_group(monkeypatch):
 # --- Persistent proxy path -------------------------------------------------
 
 
-def test_modelproxy_conda_uses_one_manager_for_many_requests(monkeypatch, tmp_path):
-    recorded = {"embed": [], "predict": [], "close": 0}
-
-    class RecordingManager:
-        def __init__(self, **kwargs):
-            recorded["init"] = kwargs
-
-        def embed(self, **kwargs):
-            recorded["embed"].append(kwargs)
-            return {"output": len(recorded["embed"])}
-
-        def predict(self, **kwargs):
-            recorded["predict"].append(kwargs)
-            return {"output": {"probability": 0.9}}
-
-        @property
-        def is_started(self):
-            return bool(recorded["embed"])
-
-        def close(self):
-            recorded["close"] += 1
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(factory, "CondaProcessManager", RecordingManager)
-    monkeypatch.setattr(
-        backends.CondaBackend, "is_runtime_available", lambda self: True
-    )
-    monkeypatch.setattr(backends.CondaBackend, "is_available", lambda self: True)
-
-    model = load_model("dinobloom", model="s", runtime="conda", device="cpu")
-    assert model.embed("first", batch_size=2) == 1
-    assert model.embed("second", batch_size=4) == 2
-    embedding = [[0.1, 0.2], [0.3, 0.4]]
-    assert model.predict("cells.tsv", embedding, strain="all") == {"probability": 0.9}
-
-    assert recorded["init"]["project"] == "dinobloom"
-    assert recorded["init"]["model"] == "s"
-    assert recorded["init"]["load_kwargs"] == {"device": "cpu"}
-    assert recorded["embed"] == [
-        {"input": "first", "kwargs": {"batch_size": 2}, "cwd": tmp_path},
-        {"input": "second", "kwargs": {"batch_size": 4}, "cwd": tmp_path},
-    ]
-    assert recorded["predict"] == [
-        {
-            "input": "cells.tsv",
-            "embedding": embedding,
-            "kwargs": {"strain": "all"},
-            "cwd": tmp_path,
-        }
-    ]
-    model.close()
-    assert recorded["close"] == 1
-
-
 def test_modelproxy_apptainer_starts_loads_and_reuses_instance(monkeypatch, tmp_path):
     calls = []
 
@@ -401,7 +347,7 @@ def test_modelproxy_apptainer_predict_uses_embed_output(monkeypatch, tmp_path):
 def test_apptainer_image_path_can_be_overridden(tmp_path):
     image_path = tmp_path / "custom.sif"
     model = load_model("mole", runtime="apptainer", image_path=image_path)
-    assert model.env_name == str(image_path.resolve())
+    assert model.image_path == str(image_path.resolve())
     assert model.backend.image_path == str(image_path.resolve())
 
 
@@ -503,13 +449,12 @@ def test_modelproxy_apptainer_prepares_and_uses_lima(monkeypatch, tmp_path):
     model.close()
 
 
-def test_image_path_is_rejected_for_conda(tmp_path):
-    with pytest.raises(ValueError, match="runtime='apptainer'"):
-        load_model("mole", runtime="conda", image_path=tmp_path / "mole.sif")
-
-
 def test_load_model_defaults_to_apptainer(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     model = load_model("mole")
-    assert model.runtime == "apptainer"
     assert model.backend.image_path == str(tmp_path.resolve() / "vhmodels-mole.sif")
+
+
+def test_load_model_rejects_unknown_runtimes():
+    with pytest.raises(ValueError, match="Unknown runtime 'docker'"):
+        load_model("mole", runtime="docker")

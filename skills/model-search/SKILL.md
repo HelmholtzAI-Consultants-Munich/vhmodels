@@ -39,6 +39,6 @@ Authoritative registry. Do not hardcode checkpoint names — they change. Option
 
 ## Out of scope
 
-Embed, Conda/Apptainer setup → **model-embed**. `predict` only for MolE; `generate` not in v0.1.
+Embed, Apptainer setup → **model-embed**. `predict` only for MolE; `generate` not in v0.1.
 
-After project chosen → **model-embed** for `create-env` and `embed`.
+After project chosen → **model-embed** for `create-apptainer-image` and `embed`.

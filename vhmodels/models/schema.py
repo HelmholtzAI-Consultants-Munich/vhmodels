@@ -92,17 +92,8 @@ Source = Annotated[
 # --- Runtimes -----------------------------------------------------------------
 
 
-class CondaPlatform(_Strict):
-    environment: str
-
-
-class CondaRuntime(_Strict):
-    env_name: str
-    platforms: Dict[str, CondaPlatform]
-
-
 class UvRuntime(_Strict):
-    """uv dependency spec shared by the Apptainer image and the Ray venv.
+    """uv dependency spec of the model's images.
 
     The Python version is not per model: see ``utils.uv_utils.MODEL_PYTHON``.
     """
@@ -121,7 +112,6 @@ class RayRuntime(_Strict):
 
 
 class Runtimes(_Strict):
-    conda: Optional[CondaRuntime] = None
     uv: Optional[UvRuntime] = None
     apptainer: Optional[ApptainerRuntime] = None
     ray: Optional[RayRuntime] = None

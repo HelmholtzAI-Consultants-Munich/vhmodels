@@ -106,7 +106,7 @@ def test_model_python_and_ray_match_the_repository():
              "vhmodels.vh_checker.worker"],
             {"pydantic"},
         ),
-        # The actor module is imported inside every model venv, and Ray is an
+        # The actor module is imported inside every model image, and Ray is an
         # optional extra: neither it nor `import vhmodels` may load ray/pydantic.
         (
             ["vhmodels", "vhmodels.vh_ray.actor", "vhmodels.vh_ray.envs"],

@@ -26,9 +26,6 @@ if [[ -n "${SERVE_CONFIG}" && ( "${SERVE_CONFIG}" != /* || ! -f "${SERVE_CONFIG}
     exit 1
 fi
 
-# Remove inherited Conda activation markers from the host controller.
-unset CONDA_PREFIX CONDA_DEFAULT_ENV CONDA_PROMPT_MODIFIER CONDA_SHLVL
-
 PYTHON_BIN="${VHMODELS_PYTHON:-python3}"
 if ! command -v "${PYTHON_BIN}" >/dev/null 2>&1; then
     echo "ERROR: Python interpreter '${PYTHON_BIN}' is unavailable." >&2
@@ -51,8 +48,7 @@ mkdir -p "${HF_HUB_CACHE}" "${TORCH_HOME}"
 
 export VHMODELS_RUNTIME="ray"
 export VHMODELS_DEVICE="cuda:0"
-export VHMODELS_VENV_DIR="$(jq -r '.VENV_DIR // empty' "${CONFIG_FILE}")"
-export VHMODELS_IMAGE_DIR="$(jq -r '.IMAGE_DIR // empty' "${CONFIG_FILE}")"
+export VHMODELS_IMAGE_DIR="$(jq -er '.IMAGE_DIR' "${CONFIG_FILE}")"
 
 OUTPUT_DIR="$(jq -r '.OUTPUT_DIR // empty' "${CONFIG_FILE}")"
 OUTPUT_DIR="${OUTPUT_DIR:-$(dirname "${CONFIG_FILE}")/output}"

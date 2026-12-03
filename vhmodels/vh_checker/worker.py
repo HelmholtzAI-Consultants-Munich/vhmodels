@@ -1,6 +1,6 @@
 """Persistent worker that loads one model and serves it over a Unix socket.
 
-Conda connects to the socket directly; Apptainer goes through the ``request`` relay.
+The host reaches it through the ``request`` relay inside the Apptainer instance.
 """
 
 import argparse

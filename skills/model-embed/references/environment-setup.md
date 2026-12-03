@@ -1,61 +1,31 @@
-# Environment setup (Conda / Apptainer)
+# Environment setup (Apptainer)
 
-Embed needs a **model runtime** — isolated Conda env or Apptainer image per project. Host `pip install -e "<repo_root>.[cli]"` only installs the thin `vhmodels` proxy + `vh-checker` CLI.
+Embed needs each model's **Apptainer image**. Host `pip install -e "<repo_root>.[cli]"` only installs the thin `vhmodels` proxy + `vh-checker` CLI.
 
 **Platforms:** Linux and macOS only. No Windows support.
 
 ## When to use this reference
 
-- `conda --version` and the platform runtime (`apptainer` or `limactl`) both fail
-- `vh-checker create-env <project>` or `create-apptainer-image <project>` fails
-- User on Helmholtz / corp network (Anaconda Miniconda often blocked)
+- The platform runtime (`apptainer` or `limactl`) is missing
+- `vh-checker create-apptainer-image <project>` fails
 
 ## Diagnose (then stop probing)
 
 ```bash
 uname -s && uname -m
-command -v conda apptainer limactl
+command -v apptainer limactl
 ```
 
 Host Python tooling (`uv`, `pip`, `poetry`) does **not** replace the model
-runtime. The uv executable used to build an Apptainer image is supplied inside
-the image build, so it is not a host requirement.
+image. The uv executable used to build an image is supplied inside the image
+build, so it is not a host requirement.
 
-## Install Miniforge (conda-forge) — for the Conda runtime
+## Install the runtime
 
-Use **Miniforge**, not Anaconda Miniconda (`repo.anaconda.com` / `defaults` channel). Miniforge ships `conda` + `mamba` with conda-forge as default — avoids Anaconda licensing blocks at many orgs.
-
-**Script:** `scripts/install-miniforge.sh` (next to this skill's `SKILL.md`).
-
-With user consent:
-
-```bash
-bash scripts/install-miniforge.sh
-source ~/miniforge3/etc/profile.d/conda.sh
-conda --version
-```
-
-| Detail | Value |
-|--------|--------|
-| Install prefix | `~/miniforge3` (override: `MINIFORGE_PREFIX`) |
-| Platforms | Darwin arm64/x86_64, Linux aarch64/x86_64/ppc64le |
-
-Installer URLs (script picks automatically):
-
-- `Miniforge3-Darwin-arm64.sh`
-- `Miniforge3-Darwin-x86_64.sh`
-- `Miniforge3-Linux-aarch64.sh`
-- `Miniforge3-Linux-x86_64.sh`
-- `Miniforge3-Linux-ppc64le.sh`
-
-Base: `https://github.com/conda-forge/miniforge/releases/latest/download/`
-
-## Apptainer runtime
-
-**Docker not supported.** Apptainer is the default runtime.
-Linux/x86_64 hosts, including HPC systems, require Apptainer. macOS hosts
-require Lima instead; `vhmodels` automatically creates and reuses its Linux VM.
-Apple Silicon uses VZ and Rosetta's fast translation mode.
+**Docker not supported.** Linux/x86_64 hosts, including HPC systems, require
+Apptainer. macOS hosts require Lima instead; `vhmodels` automatically creates
+and reuses its Linux VM. Apple Silicon uses VZ and Rosetta's fast translation
+mode.
 
 Linux install: [apptainer.org/docs/admin/main/installation.html](https://apptainer.org/docs/admin/main/installation.html)
 
@@ -64,6 +34,8 @@ macOS install:
 ```bash
 brew install lima
 ```
+
+## Build a model image
 
 ```bash
 vh-checker create-apptainer-image <project>   # image: vhmodels-<project>.sif
@@ -84,34 +56,17 @@ the user's home directory so Lima can access it. This cache reduces repeated
 downloads; rebuilding still creates and compresses a complete SIF, so it does
 not reduce the image size.
 
-Then `load_model(..., runtime="apptainer")`.
+Then `load_model(...)` from the folder with the image, or pass `image_path=`.
 
 Definition template: `vhmodels/envs/Apptainer` in the repository checkout.
 
-## Create model env (after Conda or Apptainer works)
-
-**Conda**:
-
-```bash
-vh-checker create-env dinobloom    # → vhmodels-dinobloom
-vh-checker create-env hyformer
-vh-checker create-env prottrans
-vh-checker create-env mole
-vh-checker create-env hoptimus0
-vh-checker create-env nicheformer
-```
-
-The first environment/image build and model run can download large dependencies
-and Hugging Face weights — warn the user about time, disk, and GPU requirements.
-
-Some `environment.yml` files still list `defaults` or vendor channels; if `create-env` fails on channel policy, Jonas's team may need a conda-forge-only rewrite.
+The first image build and model run can download large dependencies and
+Hugging Face weights — warn the user about time, disk, and GPU requirements.
 
 ## Environment errors
 
 | Error | Fix |
 |-------|-----|
-| `conda` not found | Run `scripts/install-miniforge.sh`, `source ~/miniforge3/etc/profile.d/conda.sh` |
-| SSL / cert error to `anaconda.com` | Use Miniforge script (GitHub), not Miniconda |
-| Environment does not exist | `vh-checker create-env <project>` |
+| `apptainer` / `limactl` not found | Install Apptainer (Linux) or Lima (macOS), see above |
 | SIF not found | `vh-checker create-apptainer-image <project>` |
-| Import errors in host Python | Expected — inference runs in model sub-env |
+| Import errors in host Python | Expected — inference runs in the model image |

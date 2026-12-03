@@ -1,176 +1,35 @@
-"""Unit tests for the Ray runtime: model venvs, actor, options and Serve; only the Serve tests need Ray."""
+"""Unit tests for the Ray runtime: actor, options and Serve; only the Serve tests need Ray."""
 
 import importlib.util
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
 
 from vhmodels.models.registry import REGISTRY
-from vhmodels.utils.uv_utils import MODEL_PYTHON, RAY_VERSION, UvSpec, model_uv_spec
-from vhmodels.vh_checker import cli, factory
+from vhmodels.vh_checker import factory
 from vhmodels.vh_checker.base import BaseModel
 from vhmodels.vh_ray import client, envs
 from vhmodels.vh_ray.actor import ModelActor, hide_paths
 
-_VERSIONS = {"python": MODEL_PYTHON, "ray": RAY_VERSION}
+_IMAGE = "/images/vhmodels-model.sif"
 
 
 @pytest.fixture(autouse=True)
-def isolated_environment(monkeypatch, tmp_path):
-    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "uv-cache"))
-    monkeypatch.setenv("VHMODELS_VENV_DIR", str(tmp_path / "venvs"))
+def isolated_environment(monkeypatch):
     monkeypatch.delenv("VHMODELS_IMAGE_DIR", raising=False)
     monkeypatch.delenv("VHMODELS_IMAGE_NODES", raising=False)
-    monkeypatch.setattr(envs, "driver_versions", lambda: dict(_VERSIONS))
 
 
-class FakeUv:
-    """Record build commands and create the venv directory like uv would."""
-
-    def __init__(self):
-        self.commands = []
-
-    def __call__(self, command, **kwargs):
-        self.commands.append(command)
-        if command[1] == "venv":
-            Path(command[-1]).mkdir(parents=True)
-            (Path(command[-1]) / "pyvenv.cfg").write_text("", encoding="utf-8")
-        return subprocess.CompletedProcess(command, 0)
-
-
-def test_build_commands_mirror_the_image_build(tmp_path):
-    spec = model_uv_spec(REGISTRY.get_model("hyformer"))
-    python = str(tmp_path / "bin" / "python")
-
-    commands = envs.build_commands(spec, tmp_path, _VERSIONS, "Hyformer", "/repo")
-
-    assert commands[0] == [
-        "uv",
-        "venv",
-        "--managed-python",
-        "--python",
-        MODEL_PYTHON,
-        str(tmp_path),
-    ]
-    assert commands[1] == [
-        "uv", "pip", "install", "--python", python, "--compile-bytecode",
-        "--torch-backend", "cu118",
-        "--excludes", str(spec.exclude_path),
-        "--requirements", str(spec.requirements_path),
-        f"ray[serve]=={RAY_VERSION}", "python-multipart",
-    ]  # fmt: skip
-    assert commands[2][-1] == "/repo"
-    assert commands[3][-1].endswith("vhmodels.models.Hyformer.model")
-
-
-def test_build_commands_without_spec_install_only_ray(tmp_path):
-    commands = envs.build_commands(UvSpec(), tmp_path, _VERSIONS)
-
-    assert commands[1][-3:] == [
-        "--compile-bytecode",
-        f"ray[serve]=={RAY_VERSION}",
-        "python-multipart",
-    ]
-    assert commands[3][-1] == "import ray, vhmodels.vh_ray.actor"
-
-
-def test_build_model_venv_reuses_and_rebuilds(monkeypatch, tmp_path):
-    fake_uv = FakeUv()
-    manifest = REGISTRY.get_model("prottrans")
-
-    target = envs.build_model_venv("prottrans", manifest, run=fake_uv)
-    envs.build_model_venv("prottrans", manifest, run=fake_uv)
-    assert target == (tmp_path / "venvs" / "prottrans").resolve()
-    assert len(fake_uv.commands) == 4
-    # Ray runs the actor with the interpreter the requirements went into.
-    install = fake_uv.commands[1]
-    python = install[install.index("--python") + 1]
-    assert envs.model_runtime_env("prottrans") == {"py_executable": python}
-
-    monkeypatch.setattr(envs, "driver_versions", lambda: {**_VERSIONS, "ray": "2.60.0"})
-    envs.build_model_venv("prottrans", manifest, run=fake_uv)
-    assert len(fake_uv.commands) == 8
-    assert "ray[serve]==2.60.0" in fake_uv.commands[5]
-
-
-def test_build_model_venv_refuses_to_replace_foreign_directory(tmp_path):
-    foreign = tmp_path / "venvs" / "prottrans"
-    foreign.mkdir(parents=True)
-
-    with pytest.raises(RuntimeError, match="not a model venv"):
-        envs.build_model_venv(
-            "prottrans", REGISTRY.get_model("prottrans"), run=FakeUv()
-        )
-
-
-def test_check_model_venv_rejects_missing_and_outdated_venvs(monkeypatch, tmp_path):
-    manifest = REGISTRY.get_model("prottrans")
-    with pytest.raises(RuntimeError, match="No Ray venv"):
-        envs.check_model_venv("prottrans", manifest)
-
-    envs.build_model_venv("prottrans", manifest, run=FakeUv())
-    envs.check_model_venv("prottrans", manifest)
-
-    requirements = tmp_path / "requirements.txt"
-    requirements.write_text("torch\n", encoding="utf-8")
-    edited = UvSpec(requirements_path=requirements)
-    monkeypatch.setattr(envs, "model_uv_spec", lambda manifest: edited)
-    with pytest.raises(RuntimeError, match="outdated.*requirements_sha256"):
-        envs.check_model_venv("prottrans", manifest)
-
-
-def test_create_ray_env_cli(monkeypatch):
-    calls = []
-    monkeypatch.setattr(
-        envs,
-        "build_model_venv",
-        lambda project, manifest, force: calls.append((project, force)),
-    )
-
-    result = CliRunner().invoke(cli.main, ["create-ray-env", "hyformer", "--force"])
-    assert result.exit_code == 0, result.output
-    assert calls == [("hyformer", True)]
-
-    result = CliRunner().invoke(cli.main, ["create-ray-env", "unknown"])
-    assert result.exit_code == 1
-    assert "is not registered" in result.output
-
-    result = CliRunner().invoke(cli.main, ["create-ray-env"])
-    assert result.exit_code == 2
-    assert "either a PROJECT or --all" in result.output
-
-
-def test_create_ray_env_all_builds_every_uv_model_despite_failures(monkeypatch):
-    calls = []
-
-    def build(project, manifest, force):
-        calls.append(project)
-        if project == "mole":
-            raise subprocess.CalledProcessError(1, "uv")
-
-    monkeypatch.setattr(envs, "build_model_venv", build)
-
-    result = CliRunner().invoke(cli.main, ["create-ray-env", "--all"])
-
-    assert sorted(calls) == sorted(
-        name for name, manifest in REGISTRY.list_models().items() if manifest.runtimes.uv
-    )
-    assert result.exit_code == 1
-    assert "Ray venvs not built: mole." in result.output
-
-
-def test_load_model_checks_venv_and_resolves_on_the_host(monkeypatch):
-    created, checked = [], []
+def test_load_model_resolves_on_the_host_and_runs_in_the_image(monkeypatch, tmp_path):
+    created = []
     resources = {"weights": {"type": "huggingface", "repo_id": "r", "files": {}}}
+    image = tmp_path / "vhmodels-hyformer.sif"
+    image.touch()
+    monkeypatch.setenv("VHMODELS_IMAGE_DIR", str(tmp_path))
     monkeypatch.setattr(
         client, "RayModelProxy", lambda **kwargs: created.append(kwargs) or "ray-model"
-    )
-    monkeypatch.setattr(
-        envs, "check_model_venv", lambda project, manifest: checked.append(project)
     )
     monkeypatch.setattr(
         factory, "_resolve_resources", lambda project, model: (model, resources)
@@ -184,7 +43,6 @@ def test_load_model_checks_venv_and_resolves_on_the_host(monkeypatch):
     )
 
     assert model == "ray-model"
-    assert checked == ["hyformer"]
     assert created == [
         {
             "project": "hyformer",
@@ -193,7 +51,7 @@ def test_load_model_checks_venv_and_resolves_on_the_host(monkeypatch):
             "load_kwargs": {},
             "ray_options": {"num_cpus": 2},
             "timeout": factory.DEFAULT_TIMEOUT,
-            "image_path": None,
+            "image_path": image.resolve(),
             "model_input": REGISTRY.get_model("hyformer").implementation.input,
         }
     ]
@@ -201,7 +59,7 @@ def test_load_model_checks_venv_and_resolves_on_the_host(monkeypatch):
 
 def test_proxies_reject_input_of_the_wrong_shape_before_running():
     model_input = REGISTRY.get_model("hyformer").implementation.input
-    proxy = factory.ModelProxy("hyformer", "unused-env", model_input=model_input)
+    proxy = factory.ModelProxy("hyformer", "unused.sif", model_input=model_input)
 
     # A bare SMILES string would otherwise be split into characters.
     with pytest.raises(ValueError, match="a list of strings"):
@@ -210,7 +68,7 @@ def test_proxies_reject_input_of_the_wrong_shape_before_running():
 
 def test_load_model_rejects_ray_options_for_other_runtimes():
     with pytest.raises(ValueError, match="runtime='ray'"):
-        factory.load_model("hyformer", runtime="conda", ray_options={"num_gpus": 1})
+        factory.load_model("hyformer", runtime="apptainer", ray_options={"num_gpus": 1})
 
 
 def test_hide_paths_removes_driver_directories(monkeypatch, tmp_path):
@@ -230,10 +88,10 @@ def test_hide_paths_removes_driver_directories(monkeypatch, tmp_path):
     ("device", "num_gpus"), [("cuda:1", 1), ("auto", 0)]
 )
 def test_actor_options_request_a_gpu_for_cuda_devices(device, num_gpus):
-    options = client._actor_options("prottrans", {"device": device})
+    options = client._actor_options("prottrans", {"device": device}, None, _IMAGE)
 
     assert options["num_gpus"] == num_gpus
-    assert options["runtime_env"] == envs.model_runtime_env("prottrans")
+    assert options["runtime_env"] == envs.image_runtime_env(_IMAGE, num_gpus > 0)
 
 
 @pytest.mark.parametrize(("device", "nv"), [("cuda:0", ["--nv"]), ("cpu", [])])
@@ -247,13 +105,14 @@ def test_actor_options_run_the_actor_in_an_image(device, nv):
     }
 
 
-def test_load_model_with_image_skips_the_venv(monkeypatch, tmp_path):
+def test_load_model_finds_the_image(monkeypatch, tmp_path):
     created = []
     image = tmp_path / "mole.sif"
     monkeypatch.setattr(client, "RayModelProxy", lambda **kwargs: created.append(kwargs))
-    monkeypatch.setattr(envs, "check_model_venv", pytest.fail)
     monkeypatch.setattr(factory, "_resolve_resources", lambda project, model: (model, {}))
 
+    with pytest.raises(RuntimeError, match="VHMODELS_IMAGE_DIR"):
+        factory.load_model("mole", runtime="ray")
     with pytest.raises(RuntimeError, match="does not exist"):
         factory.load_model("mole", runtime="ray", image_path=image)
     image.touch()
@@ -272,12 +131,13 @@ def test_load_model_with_image_skips_the_venv(monkeypatch, tmp_path):
     ("project", "share"), [("mole", 0.25), ("hoptimus0", 0.5), ("prottrans", 1)]
 )
 def test_actor_options_request_the_models_gpu_share(project, share):
-    assert client._actor_options(project, {"device": "cuda:0"})["num_gpus"] == share
+    options = client._actor_options(project, {"device": "cuda:0"}, None, _IMAGE)
+    assert options["num_gpus"] == share
 
 
 def test_ray_options_override_actor_defaults():
     options = client._actor_options(
-        "prottrans", {"device": "cuda"}, {"num_gpus": 2, "num_cpus": 4}
+        "prottrans", {"device": "cuda"}, {"num_gpus": 2, "num_cpus": 4}, _IMAGE
     )
 
     assert options["num_gpus"] == 2
@@ -328,7 +188,7 @@ def test_model_actor_serves_the_model_like_a_worker(monkeypatch, tmp_path):
         actor.predict("anything")
 
 
-def test_serve_build_app_runs_the_replica_in_the_model_venv(monkeypatch):
+def test_serve_build_app_runs_the_replica_in_the_model_image(monkeypatch):
     pytest.importorskip("ray.serve")
     from vhmodels.vh_ray.serve import deployment
 
@@ -346,7 +206,7 @@ def test_serve_build_app_runs_the_replica_in_the_model_venv(monkeypatch):
     resources = {"weights": {"type": "huggingface", "repo_id": "r", "files": {}}}
     monkeypatch.setattr(deployment, "ModelDeployment", FakeDeployment())
     monkeypatch.setattr(
-        deployment, "resolve_ray_model", lambda project, model: (model, resources, None)
+        deployment, "resolve_ray_model", lambda project, model: (model, resources, _IMAGE)
     )
 
     app = deployment.build_app(
@@ -362,7 +222,7 @@ def test_serve_build_app_runs_the_replica_in_the_model_venv(monkeypatch):
     assert bound == [
         {
             "ray_actor_options": {
-                "runtime_env": envs.model_runtime_env("hyformer"),
+                "runtime_env": envs.image_runtime_env(_IMAGE, True),
                 "num_gpus": 0.5,
             }
         },
@@ -465,7 +325,6 @@ def test_image_nodes_place_the_actor_by_label(monkeypatch, device, num_gpus):
 
 def test_image_nodes_leave_the_sources_to_the_actor(monkeypatch):
     monkeypatch.setenv("VHMODELS_IMAGE_NODES", "1")
-    monkeypatch.setattr(envs, "check_model_venv", pytest.fail)
     monkeypatch.setattr(factory, "_resolve_resources", pytest.fail)
 
     assert factory.resolve_ray_model("mole") == ("default", None, None)

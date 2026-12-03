@@ -1,13 +1,10 @@
-"""Host-side ``load_model()`` and the ``ModelProxy`` for Conda and Apptainer."""
+"""Host-side ``load_model()`` and the ``ModelProxy`` for Apptainer."""
 
 import json
 from pathlib import Path
 
-from vhmodels.vh_checker.backends import get_backend
-from vhmodels.vh_checker.process_manager import (
-    ApptainerProcessManager,
-    CondaProcessManager,
-)
+from vhmodels.vh_checker.backends import ApptainerBackend
+from vhmodels.vh_checker.process_manager import ApptainerProcessManager
 from vhmodels.vh_checker.protocol import RESULT_MARKER
 from vhmodels.utils.subprocess_utils import run_subprocess as _run_subprocess
 
@@ -32,8 +29,8 @@ def _resolve_resources(project, model):
 
 
 def resolve_ray_model(project, model=None, image_path=None):
-    """Check a Ray model's image or venv; return its variant, resources and image."""
-    from vhmodels.vh_ray.envs import check_model_venv, image_dir_path, image_nodes
+    """Find a Ray model's image; return its variant, resources and image."""
+    from vhmodels.vh_ray.envs import image_dir_path, image_nodes
 
     if image_nodes():
         # The model's image nodes share no filesystem with the driver, so the
@@ -44,11 +41,12 @@ def resolve_ray_model(project, model=None, image_path=None):
 
     image_path = image_path or image_dir_path(project)
     if image_path is None:
-        check_model_venv(project, _get_registry().get_model(project))
-    else:
-        image_path = Path(image_path).expanduser().resolve()
-        if not image_path.is_file():
-            raise RuntimeError(f"Apptainer image '{image_path}' does not exist.")
+        raise RuntimeError(
+            f"No image for '{project}': pass image_path= or set VHMODELS_IMAGE_DIR."
+        )
+    image_path = Path(image_path).expanduser().resolve()
+    if not image_path.is_file():
+        raise RuntimeError(f"Apptainer image '{image_path}' does not exist.")
     variant, resources = _resolve_resources(project, model)
     return variant, resources, image_path
 
@@ -103,71 +101,48 @@ class ModelProxy:
     def __init__(
         self,
         project,
-        env_name,
+        image_path,
         model=None,
-        runtime="apptainer",
         timeout=DEFAULT_TIMEOUT,
         load_kwargs=None,
         model_input=None,
     ):
         self.project = project
         self.model = model
-        self.runtime = runtime
         self.model_input = model_input
-        self.env_name = env_name
+        self.image_path = image_path
         self.timeout = timeout
         self.load_kwargs = load_kwargs or {}
-        # Selecting the backend here fails fast on an unsupported runtime.
-        self.backend = get_backend(runtime, env_name)
-        if runtime == "apptainer":
-            self._process_manager = ApptainerProcessManager(
-                backend=self.backend,
-                project=project,
-                model=model,
-                load_kwargs=self.load_kwargs,
-                timeout=timeout,
-                run_subprocess=lambda *args, **kwargs: _run_subprocess(*args, **kwargs),
-                extract_frame=lambda *args, **kwargs: _extract_frame(*args, **kwargs),
-                resolve_resources=lambda: _resolve_resources(project, model),
-            )
-        else:
-            self._process_manager = CondaProcessManager(
-                backend=self.backend,
-                project=project,
-                model=model,
-                load_kwargs=self.load_kwargs,
-                timeout=timeout,
-                resolve_resources=lambda: _resolve_resources(project, model),
-            )
+        self.backend = ApptainerBackend(image_path)
+        self._process_manager = ApptainerProcessManager(
+            backend=self.backend,
+            project=project,
+            model=model,
+            load_kwargs=self.load_kwargs,
+            timeout=timeout,
+            run_subprocess=lambda *args, **kwargs: _run_subprocess(*args, **kwargs),
+            extract_frame=lambda *args, **kwargs: _extract_frame(*args, **kwargs),
+            resolve_resources=lambda: _resolve_resources(project, model),
+        )
 
     def _ensure_backend_available(self):
-        if not self._process_manager.is_started:
-            if self.runtime == "conda" and not self.backend.is_runtime_available():
+        if self._process_manager.is_started:
+            return
+        if not self.backend.is_available():
+            raise RuntimeError(
+                f"The Apptainer image '{self.image_path}' does not exist. "
+                f"Please run 'vh-checker create-apptainer-image {self.project}' first."
+            )
+        if not self.backend.is_runtime_available():
+            if self.backend.use_lima:
                 raise RuntimeError(
-                    "The Conda executable is not available. Install Conda and "
-                    "ensure 'conda' is in PATH."
+                    "Lima is not available. On macOS, install it with "
+                    "'brew install lima' and ensure 'limactl' is in PATH."
                 )
-            if not self.backend.is_available():
-                if self.runtime == "apptainer":
-                    raise RuntimeError(
-                        f"The Apptainer image '{self.env_name}' does not exist. "
-                        f"Please run 'vh-checker create-apptainer-image "
-                        f"{self.project}' first."
-                    )
-                raise RuntimeError(
-                    f"The environment '{self.env_name}' does not exist. "
-                    f"Please run 'vh-checker create-env {self.project}' first."
-                )
-            if self.runtime == "apptainer" and not self.backend.is_runtime_available():
-                if getattr(self.backend, "use_lima", False):
-                    raise RuntimeError(
-                        "Lima is not available. On macOS, install it with "
-                        "'brew install lima' and ensure 'limactl' is in PATH."
-                    )
-                raise RuntimeError(
-                    "The Apptainer executable is not available. Install Apptainer "
-                    "and ensure 'apptainer' is in PATH."
-                )
+            raise RuntimeError(
+                "The Apptainer executable is not available. Install Apptainer "
+                "and ensure 'apptainer' is in PATH."
+            )
 
     def embed(self, input, **kwargs):
         check_input(self.model_input, input)
@@ -213,19 +188,7 @@ def load_model(
     registry = _get_registry()
     if not registry.has_model(project):
         raise ValueError(f"Model '{project}' not found.")
-
-    manifest = registry.get_model(project)
-    model_input = manifest.implementation.input
-    conda_runtime = manifest.runtimes.conda
-    env_name = conda_runtime.env_name if conda_runtime else f"vhmodels-{project}"
-    if runtime == "apptainer":
-        # Resolve now so a later chdir cannot select another image.
-        image_path = image_path or f"{env_name}.sif"
-        env_name = str(Path(image_path).expanduser().resolve())
-    elif image_path is not None and runtime != "ray":
-        raise ValueError(
-            "image_path can only be used with runtime='apptainer' or runtime='ray'."
-        )
+    model_input = registry.get_model(project).implementation.input
 
     if runtime == "ray":
         # Ray is an optional extra, so it is only imported for this runtime.
@@ -242,14 +205,17 @@ def load_model(
             image_path=image_path,
             model_input=model_input,
         )
+    if runtime != "apptainer":
+        raise ValueError(f"Unknown runtime '{runtime}'; use 'apptainer' or 'ray'.")
     if ray_options is not None:
         raise ValueError("ray_options can only be used with runtime='ray'.")
 
+    # Resolve now so a later chdir cannot select another image.
+    image_path = Path(image_path or f"vhmodels-{project}.sif").expanduser().resolve()
     return ModelProxy(
         project=project,
-        env_name=env_name,
+        image_path=str(image_path),
         model=model,
-        runtime=runtime,
         timeout=timeout,
         load_kwargs=load_kwargs,
         model_input=model_input,

@@ -3,7 +3,6 @@
   "APPTAINER_CACHEDIR": null,
   "UV_CACHE_DIR": null,
   "IMAGE_TAG": null,
-  "VENV_DIR": null,
   "HF_CACHE_DIR": null,
   "TORCH_CACHE_DIR": null,
   "DATA_DIR": null,

@@ -70,36 +70,6 @@ def catalog(output):
         raise SystemExit(1)
 
 
-def _check_conda_installed():
-    """Check if Conda is available"""
-    try:
-        subprocess.run(
-            ["conda", "--version"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=True,
-        )
-        return True
-    except FileNotFoundError:
-        click.echo("Error: Conda is not installed or not found in PATH.")
-        return False
-    except subprocess.CalledProcessError:
-        click.echo(
-            "Error: Conda is installed but returned an error. Check your Conda installation."
-        )
-        return False
-
-
-def _check_pip_installed(env_name):
-    result = subprocess.run(
-        ["conda", "run", "-n", env_name, "python", "-m", "pip", "--version"],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    return result.returncode == 0
-
-
 def _check_apptainer_installed():
     """Check if Apptainer is available."""
     try:
@@ -124,82 +94,6 @@ def _determine_current_platform():
     current_system = system_map.get(platform.system(), platform.system().lower())
     current_machine = platform.machine()
     return f"{current_system}-{current_machine}"
-
-
-@main.command()
-@click.argument("project")
-def create_env(project):
-    """Create a Conda environment for a specific model."""
-    if not _check_conda_installed():
-        return
-
-    if not REGISTRY.has_model(project):
-        click.echo(f"Error: Model '{project}' is not registered.")
-        return
-
-    manifest = REGISTRY.get_model(project)
-    supported_platforms = manifest.supported_platforms
-    current_platform = _determine_current_platform()
-    if current_platform not in supported_platforms:
-        click.echo(
-            f"Error: current platform '{current_platform}' is not supported; supported platforms are: {', '.join(supported_platforms)}"
-        )
-        return
-
-    conda_runtime = manifest.runtimes.conda
-    if conda_runtime is None or current_platform not in conda_runtime.platforms:
-        click.echo(
-            f"Error: no Conda environment is registered for platform '{current_platform}'."
-        )
-        return
-
-    env_name = conda_runtime.env_name
-    target_dir = Path(manifest.model_dir)
-    env_file = conda_runtime.platforms[current_platform].environment
-    env_path = target_dir / env_file
-
-    if not env_path.exists():
-        click.echo(f"Error: environment.yml not found at {env_path}")
-        return
-
-    click.echo(f"Creating environment '{env_name}'...")
-    try:
-        subprocess.run(
-            ["conda", "env", "create", "-n", env_name, "-f", str(env_path)], check=True
-        )
-        # install vhmodels for communication with host
-        if not _check_pip_installed(env_name):
-            click.echo(
-                f"pip not installed via '{env_path}'. Additionally installing pip..."
-            )
-            subprocess.run(
-                ["conda", "install", "-y", "-n", env_name, "pip"],
-                check=True,
-            )
-        click.echo(f"Installing vhmodels into '{env_name}'...")
-        project_root = Path(__file__).resolve().parent.parent.parent
-        subprocess.run(
-            [
-                "conda",
-                "run",
-                "-n",
-                env_name,
-                "python",
-                "-m",
-                "pip",
-                "install",
-                "--no-deps",
-                "-e",
-                str(project_root),
-            ],
-            check=True,
-        )
-
-        click.echo(f"Successfully created {env_name}.")
-    except subprocess.CalledProcessError:
-        click.echo(
-            "Failed to create environment. Ensure Conda is installed and functional."
-        )
 
 
 def _image_build_args(project, manifest):
@@ -421,43 +315,11 @@ def create_apptainer_image(project, output):
 
 
 @main.command()
-@click.argument("project", required=False)
-@click.option("--all", "all_models", is_flag=True, help="Build every model with runtimes.uv.")
-@click.option("--force", is_flag=True, help="Rebuild an up-to-date venv.")
-def create_ray_env(project, all_models, force):
-    """Create the uv venv (under $VHMODELS_VENV_DIR) a model's Ray actor runs in."""
-    from vhmodels.vh_ray.envs import build_model_venv
-
-    if all_models == bool(project):
-        raise click.UsageError("Pass either a PROJECT or --all.")
-    if project and not REGISTRY.has_model(project):
-        raise click.ClickException(f"Model '{project}' is not registered.")
-    if all_models:
-        models = REGISTRY.list_models().items()
-        projects = [name for name, manifest in models if manifest.runtimes.uv]
-    else:
-        projects = [project]
-    # With --all, one failed build does not stop the others.
-    failed = []
-    for name in projects:
-        try:
-            build_model_venv(name, REGISTRY.get_model(name), force=force)
-        except subprocess.CalledProcessError:
-            failed.append(name)
-            click.echo(f"Failed to build the Ray venv for '{name}'.", err=True)
-        except (FileNotFoundError, RuntimeError) as error:
-            failed.append(name)
-            click.echo(str(error), err=True)
-    if failed:
-        raise click.ClickException(f"Ray venvs not built: {', '.join(failed)}.")
-
-
-@main.command()
 @click.argument("model_id")
 @click.argument("data_json")
 @click.option(
     "--runtime",
-    type=click.Choice(["conda", "apptainer", "ray"]),
+    type=click.Choice(["apptainer", "ray"]),
     default="apptainer",
     show_default=True,
 )

@@ -44,7 +44,7 @@ kubectl auth whoami
 ```
 
 Put the `export` in `~/.zshrc`; `kubectl auth whoami` opens the browser login.
-Create the driver env `.venv` with the first two commands of the
+Create the driver env `.venv` as in the
 [Ray setup](../docs/ray.md#setup). It has the cluster's Ray version; use
 `.venv/bin/ray` for `ray` commands.
 

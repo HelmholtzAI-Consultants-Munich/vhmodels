@@ -30,10 +30,6 @@ if [[ "${INFERENCE_SCRIPT}" != /* || ! -f "${INFERENCE_SCRIPT}" ]]; then
 fi
 INFERENCE_SCRIPT="$(realpath -e "${INFERENCE_SCRIPT}")"
 
-# Remove inherited Conda activation markers so the host controller cannot be
-# mistaken for a model runtime environment.
-unset CONDA_PREFIX CONDA_DEFAULT_ENV CONDA_PROMPT_MODIFIER CONDA_SHLVL
-
 # The Python environment containing vhmodels runs the host-side proxy.
 PYTHON_BIN="${VHMODELS_PYTHON:-python3}"
 if ! command -v "${PYTHON_BIN}" >/dev/null 2>&1; then

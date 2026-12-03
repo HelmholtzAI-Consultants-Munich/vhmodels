@@ -1,4 +1,4 @@
-"""Ray Serve app: one model as an HTTP deployment in its own image or venv."""
+"""Ray Serve app: one model as an HTTP deployment in its own image."""
 
 import json
 import shutil

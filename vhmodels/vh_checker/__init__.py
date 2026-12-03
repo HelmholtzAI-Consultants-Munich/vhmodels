@@ -1,4 +1,4 @@
-"""Model interface, CLI and the Conda/Apptainer runtimes."""
+"""Model interface, CLI and the Apptainer runtime."""
 
 from .base import BaseModel
 from .factory import load_model

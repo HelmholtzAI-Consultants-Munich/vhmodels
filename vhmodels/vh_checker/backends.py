@@ -1,66 +1,15 @@
-"""Conda and Apptainer backends: worker commands, checks and environment."""
-
-from abc import ABC, abstractmethod
+"""Apptainer backend: worker commands, checks and environment."""
 
 import os
 import shutil
-import subprocess
 from pathlib import Path
 
 from vhmodels.utils import lima_utils
 
-_CONDA_WORKER = ["python", "-m", "vhmodels.vh_checker.worker"]
 _APPTAINER_WORKER = ["/opt/venv/bin/python", "-m", "vhmodels.vh_checker.worker"]
 
 
-class RuntimeBackend(ABC):
-    """Strategy for launching the runner in an isolated environment."""
-
-    @abstractmethod
-    def is_available(self):
-        """Return True if this environment exists and can be used."""
-
-    def subprocess_env(self):
-        """Environment dict for the subprocess, or None to inherit the parent."""
-        return None
-
-    def is_runtime_available(self):
-        """Return True if the runtime executable can be launched."""
-        return True
-
-    def prepare(self):
-        """Prepare a runtime that needs one-time host setup."""
-
-
-class CondaBackend(RuntimeBackend):
-    def __init__(self, env_name):
-        self.env_name = env_name
-
-    def build_worker_start_command(self, socket_path):
-        """Build the command for one persistent worker in this environment."""
-        return (
-            ["conda", "run", "--no-capture-output", "-n", self.env_name]
-            + _CONDA_WORKER
-            + ["serve", socket_path]
-        )
-
-    def is_available(self):
-        result = subprocess.run(
-            ["conda", "env", "list"], capture_output=True, text=True
-        )
-        return self.env_name in result.stdout
-
-    def is_runtime_available(self):
-        return shutil.which("conda") is not None
-
-    def subprocess_env(self):
-        # Host PYTHONPATH could shadow the env's packages.
-        env = os.environ.copy()
-        env.pop("PYTHONPATH", None)
-        return env
-
-
-class ApptainerBackend(RuntimeBackend):
+class ApptainerBackend:
     def __init__(self, image_path, use_lima=None):
         self.image_path = os.fspath(image_path)
         self.use_lima = lima_utils.uses_lima() if use_lima is None else use_lima
@@ -150,13 +99,3 @@ class ApptainerBackend(RuntimeBackend):
             )
         return env
 
-
-def get_backend(runtime, env_name):
-    """Return a RuntimeBackend for the requested runtime."""
-    if runtime == "conda":
-        return CondaBackend(env_name)
-    if runtime == "apptainer":
-        return ApptainerBackend(env_name)
-    raise NotImplementedError(
-        f"Runtime '{runtime}' is not supported yet. Currently supported: conda, apptainer."
-    )

@@ -50,8 +50,7 @@ vhmodels/models/YourModel/
 ├── manifests/
 │   └── default.json                        one file per variant
 ├── model.py                                loads and runs the model
-├── environment.linux-x86_64.yml            Conda environment
-├── requirements.linux-x86_64.txt           packages for the images and Ray venvs
+├── requirements.linux-x86_64.txt           packages for the model's images
 └── requirements-exclude.linux-x86_64.txt   optional
 ```
 
@@ -75,12 +74,6 @@ Both JSON files are checked when the model loads; unknown fields are errors.
     },
     "supported_platforms": ["linux-x86_64"],
     "runtimes": {
-        "conda": {
-            "env_name": "vhmodels-<your_model>",
-            "platforms": {
-                "linux-x86_64": { "environment": "environment.linux-x86_64.yml" }
-            }
-        },
         "uv": {
             "requirements": "requirements.linux-x86_64.txt",
             "torch_backend": "cu126"
@@ -98,8 +91,8 @@ Both JSON files are checked when the model loads; unknown fields are errors.
 ```
 
 - **`implementation.input`** is what `embed` and `predict` take: `sequences`, `file`, `images`, or `named_files` with `keys` ([input types](../vhmodels/models/README.md#input-types)). Other shapes are rejected before your model runs; your model still checks the values (valid SMILES, image size, table columns).
-- **`supported_platforms`** must include `linux-x86_64`. Add `macos-arm64`, with its entry under `runtimes.conda.platforms`, only if you also add `environment.macos-arm64.yml`.
-- **`runtimes.uv`** is the dependency spec of the images and Ray venvs; `runtimes.apptainer` needs it. `torch_backend` (optional) selects the uv PyTorch backend. `exclude` (optional) names an excludes file.
+- **`supported_platforms`** must include `linux-x86_64`, the platform of the images.
+- **`runtimes.uv`** is the dependency spec of the images; `runtimes.apptainer` needs it. `torch_backend` (optional) selects the uv PyTorch backend. `exclude` (optional) names an excludes file.
 - **`runtimes.ray.num_gpus`** (optional, default 1) is the model's share of a GPU under Ray, e.g. `0.25` lets four copies share one GPU. Ray uses it for scheduling only; it does not limit GPU memory.
 - **`sources`** are the model's resources ([Sources](#sources)). vhmodels downloads them before the model loads.
 - **`card`** names the model card for the catalog ([Model card](#model-card)).
@@ -123,18 +116,7 @@ has `manifests/default.json`, and `model` can be left out.
 
 ### Dependencies
 
-- **`environment.linux-x86_64.yml`**: the Conda environment. Use only conda-forge, since the official Anaconda channels are blocked on the HPC. pip packages are allowed, e.g. `torch` for a specific CUDA version. `environment.macos-arm64.yml` is optional.
-
-  ```yaml
-  name: vhmodels-<your_model>
-  channels:
-    - conda-forge
-    - nodefaults
-  dependencies:
-    - # your dependencies, pip dependencies too
-  ```
-
-- **`requirements.linux-x86_64.txt`**: the same packages and versions in pip syntax, installable on Python 3.11. List only what the model needs, not `pydantic` or other `vhmodels` dependencies. Ubuntu packages go in both `vhmodels/envs/Apptainer` and `vhmodels/envs/Dockerfile`.
+- **`requirements.linux-x86_64.txt`**: the model's packages and versions in pip syntax, installable on Python 3.11. List only what the model needs, not `pydantic` or other `vhmodels` dependencies. Ubuntu packages go in both `vhmodels/envs/Apptainer` and `vhmodels/envs/Dockerfile`.
 - **`requirements-exclude.linux-x86_64.txt`** (optional): only when a transitive dependency conflicts with a package the model needs, as with Hyformer's legacy `rdkit-pypi`. One requirement per line, with a comment explaining why. Reference it in `runtimes.uv.exclude`.
 
 ### model.py

@@ -8,6 +8,6 @@
   "implementation": {
     "class_path": "PersistentFake.model.PersistentFake"
   },
-  "supported_platforms": ["linux-x86_64", "macos-arm64"],
+  "supported_platforms": ["linux-x86_64"],
   "runtimes": {}
 }

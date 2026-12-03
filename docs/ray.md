@@ -1,39 +1,36 @@
 # Ray runtime
 
 `runtime="ray"` runs each model as a [Ray](https://docs.ray.io) actor in the
-model's own environment: its Apptainer image, its uv venv or, on Kubernetes,
-its image's worker pods. Scripts stay the same; only `runtime` changes.
+model's Apptainer image or, on Kubernetes, its image's worker pods. Scripts
+stay the same; only `runtime` changes.
 
 ## Setup
 
 Install [uv](https://docs.astral.sh/uv/), then create the Python 3.11 driver
-environment and a model's venv:
+environment:
 
 ```bash
 uv venv --managed-python --python 3.11 .venv
 uv pip install --python .venv/bin/python -e ".[cli,ray]"
-.venv/bin/vh-checker create-ray-env hyformer
 ```
 
-Run your scripts with `.venv/bin/python` and `runtime="ray"`.
+Get the model images ([Model images](#model-images)), then run your scripts
+with `.venv/bin/python` and `runtime="ray"`.
 
 - **Cluster.** `load_model` connects to the cluster in `RAY_ADDRESS`, otherwise it starts a local one.
 - **GPUs.** `device="cuda:0"` gives the actor the model's GPU share, `runtimes.ray.num_gpus` in its `model.json` (default 1), so small models share a GPU. Other actor options go in `ray_options`, e.g. `{"num_gpus": 1}`.
 - **Examples.** The scripts in [examples/](../examples/) run unchanged with `VHMODELS_RUNTIME=ray`. [examples/ray/two_models.py](../examples/ray/two_models.py) runs two models in parallel.
 - **Inputs.** Paths must be visible where the actor runs; relative paths need a shared filesystem.
 
-## Model environment
+## Model images
 
 | Setting | The actor runs in |
 | --- | --- |
 | `load_model(..., image_path=...)` | that `.sif` image |
 | `VHMODELS_IMAGE_DIR` | `<dir>/vhmodels-<project>.sif` |
-| neither | the model's venv under `VHMODELS_VENV_DIR` (default `~/.cache/vhmodels/venvs`) |
 | `VHMODELS_IMAGE_NODES=1` | the model's worker pods on [Kubernetes](#kubernetes) |
 
-- **Images** start faster than venvs on a network filesystem such as Lustre. Pull one with `apptainer pull vhmodels-<project>.sif docker://ghcr.io/helmholtzai-consultants-munich/vhmodels-<project>:ray`, or with the [Slurm image jobs](../slurm/README.md#images), whose images also work with `runtime="apptainer"`.
-- **Venvs.** `vh-checker create-ray-env <project>` (or `--all`) builds them. Run it again after changing the model's requirements: `load_model` raises if a venv is missing or outdated.
-- **On a cluster,** put `VHMODELS_VENV_DIR` and `UV_CACHE_DIR` on shared storage.
+- **Get an image** with `apptainer pull vhmodels-<project>.sif docker://ghcr.io/helmholtzai-consultants-munich/vhmodels-<project>:ray`, or with the [Slurm image jobs](../slurm/README.md#images), whose images also work with `runtime="apptainer"`.
 - **Apptainer mounts.** Inputs, outputs and caches outside Apptainer's default mounts go in `APPTAINER_BINDPATH`, set before Ray starts.
 
 ## Slurm cluster
@@ -44,7 +41,7 @@ starts a long-lived single-node Ray cluster; scripts run on it as
 
 | Step | Command (login node) |
 | --- | --- |
-| Prepare | Per model, `sbatch slurm/pull_image.sbatch /abs/config.json <project>`, or `slurm/ray/build_env.sbatch` for a venv, with a copy of [`ray/config.json`](../slurm/ray/config.json) ([Slurm jobs](../slurm/README.md)) |
+| Prepare | Per model, `sbatch slurm/pull_image.sbatch /abs/config.json <project>`, with a copy of [`ray/config.json`](../slurm/ray/config.json) ([Slurm jobs](../slurm/README.md)) |
 | Start | `sbatch slurm/ray/cluster.sbatch /abs/config.json [/abs/serve.yaml]`; the log prints `RAY_ADDRESS`; a Serve config is deployed at start |
 | Connect | `export PATH=<repo>/.venv/bin:$PATH` and `source ~/.vhmodels/ray-cluster.env`, which the cluster job writes |
 | Submit | `ray job submit --working-dir examples -- python mole.py` |

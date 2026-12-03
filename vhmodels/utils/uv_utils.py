@@ -1,4 +1,4 @@
-"""uv dependency spec and cache shared by Apptainer image builds and Ray model venvs."""
+"""uv dependency spec and cache of the Apptainer image builds."""
 
 import os
 from dataclasses import dataclass
@@ -7,7 +7,7 @@ from typing import Optional
 
 
 def uv_build_cache_dir():
-    """Return the host uv cache used for image builds and model venvs."""
+    """Return the host uv cache used for image builds."""
     configured = os.environ.get("UV_CACHE_DIR")
     if configured:
         return Path(configured).expanduser().resolve()
@@ -17,7 +17,7 @@ def uv_build_cache_dir():
     return (cache_root / "vhmodels" / "apptainer" / "uv").resolve()
 
 
-# Python and Ray of every model environment (Apptainer images and Ray venvs).
+# Python and Ray of every model image.
 # Ray workers must match the driver exactly, so these must match the
 # repository's .python-version and the ray extra in pyproject.toml.
 MODEL_PYTHON = "3.11.15"

@@ -1,65 +1,9 @@
-# Unit tests for the runtime backend abstraction (vhmodels.vh_checker.backends).
+# Unit tests for the Apptainer backend (vhmodels.vh_checker.backends).
 import pytest
 
 from vhmodels.utils import lima_utils
 from vhmodels.vh_checker import backends
-from vhmodels.vh_checker.backends import ApptainerBackend, CondaBackend, get_backend
-
-
-# --- get_backend -----------------------------------------------------------
-
-
-def test_get_backend_selects_runtime():
-    conda = get_backend("conda", "vhmodels-dinobloom")
-    assert isinstance(conda, CondaBackend)
-    assert conda.env_name == "vhmodels-dinobloom"
-    apptainer = get_backend("apptainer", "/images/vhmodels-dinobloom.sif")
-    assert isinstance(apptainer, ApptainerBackend)
-    assert apptainer.image_path == "/images/vhmodels-dinobloom.sif"
-    with pytest.raises(NotImplementedError):
-        get_backend("docker", "vhmodels-dinobloom")
-
-
-# --- CondaBackend ----------------------------------------------------------
-
-
-def test_conda_build_worker_start_command():
-    backend = CondaBackend("vhmodels-prottrans")
-    cmd = backend.build_worker_start_command("/tmp/model-worker.sock")
-    assert cmd == [
-        "conda",
-        "run",
-        "--no-capture-output",
-        "-n",
-        "vhmodels-prottrans",
-        "python",
-        "-m",
-        "vhmodels.vh_checker.worker",
-        "serve",
-        "/tmp/model-worker.sock",
-    ]
-
-
-@pytest.mark.parametrize(
-    ("environments", "available"),
-    [("base\nvhmodels-mole\n", True), ("base\n", False)],
-)
-def test_conda_is_available(monkeypatch, environments, available):
-    class FakeResult:
-        stdout = "# conda environments:\n" + environments
-
-    monkeypatch.setattr(backends.subprocess, "run", lambda *a, **k: FakeResult())
-    assert CondaBackend("vhmodels-mole").is_available() is available
-
-
-def test_conda_subprocess_env_strips_only_pythonpath(monkeypatch):
-    # vhmodels is installed into the env, so PYTHONPATH is unnecessary and a
-    # host entry could shadow the env's packages -- it must be removed.
-    monkeypatch.setenv("PYTHONPATH", "/some/host/path")
-    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")
-    env = CondaBackend("vhmodels-mole").subprocess_env()
-    assert "PYTHONPATH" not in env
-    assert env["CUDA_VISIBLE_DEVICES"] == "1"
+from vhmodels.vh_checker.backends import ApptainerBackend
 
 
 # --- ApptainerBackend ------------------------------------------------------

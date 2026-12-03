@@ -3,7 +3,7 @@
 Slurm jobs for the Apptainer and Ray runtimes. Submit them from any directory.
 
 - **Python:** `vhmodels[cli]` in an env visible on compute nodes; the Ray jobs need the Python 3.11 driver env with `vhmodels[cli,ray]`. The jobs use `python3` from `PATH`, or `VHMODELS_PYTHON`.
-- **Cluster tools:** `sbatch`, `jq`, `/usr/bin/apptainer`; `uv` for `ray/build_env.sbatch`.
+- **Cluster tools:** `sbatch`, `jq`, `/usr/bin/apptainer`.
 - **Paths:** the config, inference script and inputs must be visible on compute nodes.
 
 | Job | Node | Does |
@@ -12,7 +12,6 @@ Slurm jobs for the Apptainer and Ray runtimes. Submit them from any directory.
 | `build_image.sbatch` | CPU | Builds the same `.sif` locally from `vhmodels/envs/Apptainer`; keeps an existing image |
 | `apptainer/run_inference.sbatch` | CPU | Runs `INFERENCE_SCRIPT` with `runtime="apptainer"` |
 | `apptainer/run_inference_gpu.sbatch` | 1 GPU | Same, on `cuda:0` |
-| `ray/build_env.sbatch` | CPU | Builds a model's uv venv under `VENV_DIR` (`<MODEL>` or `--all`) |
 | `ray/cluster.sbatch` | 2 GPUs on a shared node, 30 min | Single-node Ray cluster with Ray Serve; deploys an optional Serve config (2nd argument) and stays up until `scancel` or the time limit |
 
 ## Configuration
@@ -26,9 +25,9 @@ Copy a template anywhere, fill in absolute paths visible on the compute nodes, a
 
 | Key | Apptainer | Ray | Purpose |
 | --- | --- | --- | --- |
-| `IMAGE_DIR` | ✓ | ✓ | `.sif` images; Ray actors run in them when set |
+| `IMAGE_DIR` | ✓ | ✓ | `.sif` images, one per model |
 | `APPTAINER_CACHEDIR` | ✓ | ✓ | Apptainer's host cache for base image layers |
-| `UV_CACHE_DIR` | ✓ | ✓ | uv cache for packages and the managed Python |
+| `UV_CACHE_DIR` | ✓ | ✓ | uv cache of `build_image.sbatch` for packages and the managed Python |
 | `IMAGE_TAG` | ✓ | ✓ | GHCR tag for `pull_image.sbatch`; default `ray` |
 | `HF_CACHE_DIR` | ✓ | ✓ | Hugging Face cache; weights go to `<HF_CACHE_DIR>/hub`, the login token stays in `~/.cache/huggingface` |
 | `TORCH_CACHE_DIR` | ✓ | ✓ | PyTorch model cache |
@@ -36,7 +35,6 @@ Copy a template anywhere, fill in absolute paths visible on the compute nodes, a
 | `OUTPUT_DIR` | ✓ | ✓ | Optional result directory; default `output/` beside the config |
 | `MODEL` | ✓ | | Registered model ID; default model of the image jobs |
 | `INFERENCE_SCRIPT` | ✓ | | Python script to run |
-| `VENV_DIR` | | ✓ | One uv venv per model, used when `IMAGE_DIR` is unset |
 
 ## Images
 
@@ -66,8 +64,7 @@ sbatch "${HPC_SCRIPTS}/apptainer/run_inference_gpu.sbatch" "${CONFIG}"
 
 ## Ray runtime
 
-Prepare the images (above) or venvs (`ray/build_env.sbatch`), set
-`VHMODELS_PYTHON` to the Ray driver env's Python, and start the cluster as in
-[docs/ray.md](../docs/ray.md#slurm-cluster).
+Prepare the images (above), set `VHMODELS_PYTHON` to the Ray driver env's
+Python, and start the cluster as in [docs/ray.md](../docs/ray.md#slurm-cluster).
 
 Slurm logs go to `<job-name>-<job-id>.out` and `.err` in the submission directory. Adjust the `#SBATCH` partition, QoS, time, memory or GPU settings for your cluster.

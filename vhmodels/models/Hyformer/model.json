@@ -14,12 +14,6 @@
   },
   "supported_platforms": ["linux-x86_64"],
   "runtimes": {
-    "conda": {
-      "env_name": "vhmodels-hyformer",
-      "platforms": {
-        "linux-x86_64": { "environment": "environment.linux-x86_64.yml" }
-      }
-    },
     "uv": {
       "requirements": "requirements.linux-x86_64.txt",
       "exclude": "requirements-exclude.linux-x86_64.txt",

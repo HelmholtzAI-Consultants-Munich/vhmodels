@@ -31,7 +31,7 @@ A ViT (Vision Transformer) built upon DINOv2 (Meta AI) and trained on data of si
 - **Project:** `dinobloom`
 - **Capabilities:** `embed`
 - **Input:** images
-- **Platforms:** linux-x86_64, macos-arm64
+- **Platforms:** linux-x86_64
 - **Citation:** <https://arxiv.org/abs/2404.05022>
 
 | Variant | Parameters | Model card |
@@ -80,7 +80,7 @@ MolE learns task-independent molecular representations of chemicals via Graph Is
 - **Project:** `mole`
 - **Capabilities:** `embed`, `predict`
 - **Input:** file
-- **Platforms:** linux-x86_64, macos-arm64
+- **Platforms:** linux-x86_64
 - **Citation:** <https://doi.org/10.1038/s41467-025-58804-4>
 
 | Variant | Parameters | Model card |
