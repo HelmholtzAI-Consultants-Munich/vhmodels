@@ -10,7 +10,7 @@ import vhmodels
 
 output_dir = Path(os.environ.get("VHMODELS_OUTPUT_DIR", "output"))
 
-with vhmodels.load_model(project="prottrans", model="prot_t5_xxl_bfd") as model:
+with vhmodels.load_model(project="prottrans", model="prot_bert") as model:
     embeddings = model.embed(input=["PRTEINO", "SEQWENCE"])
 
 output_path = output_dir / "prottrans_embeddings.txt"

@@ -148,6 +148,9 @@ runs locally and through the [Slurm jobs](../slurm/README.md). Put small input
 files in `examples/<your_model>/data/`; `run.py` reads them from there. List the
 example in the README's examples table.
 
+CI runs the example on CPU in every image build, before the image is pushed,
+so keep it small: a few inputs and a variant that fits in 16 GB of RAM.
+
 ## Step 5: Update the catalog
 
 ```bash
