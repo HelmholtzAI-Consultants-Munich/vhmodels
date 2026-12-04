@@ -8,13 +8,12 @@ import ray
 import vhmodels
 
 
-default_data_dir = Path(__file__).resolve().parents[2] / "example_data"
-data_dir = Path(os.environ.get("VHMODELS_DATA_DIR", str(default_data_dir)))
+data_dir = Path(__file__).resolve().parents[1] / "hyformer" / "data"
 device = os.environ.get("VHMODELS_DEVICE", "auto")
 
 molecules = [
     line.strip()
-    for line in (data_dir / "Hyformer" / "molecules.smi").read_text().splitlines()
+    for line in (data_dir / "molecules.smi").read_text().splitlines()
     if line.strip()
 ]
 sequences = ["PRTEINO", "SEQWENCE"]

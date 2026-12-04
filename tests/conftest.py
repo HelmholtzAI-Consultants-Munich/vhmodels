@@ -1,6 +1,8 @@
+import json
+
 import pytest
 
-import vhmodels
+from vhmodels.models.registry import Registry
 
 
 @pytest.fixture(autouse=True)
@@ -10,16 +12,27 @@ def unit_tests_ignore_vhmodels_env(request, monkeypatch):
             monkeypatch.delenv(name, raising=False)
 
 
-@pytest.fixture(scope="session")
-def load_model_or_skip():
-    def load(project, model=None):
-        try:
-            proxy = vhmodels.load_model(project=project, model=model)
-        except RuntimeError as error:
-            pytest.skip(str(error))
-        backend = getattr(proxy, "backend", None)
-        if backend and not (backend.is_runtime_available() and backend.is_available()):
-            pytest.skip(f"No Apptainer image for '{project}' at {backend.image_path}.")
-        return proxy
+@pytest.fixture
+def make_registry(tmp_path):
+    """Write made-up model folders and return their Registry."""
 
-    return load
+    def make(models):
+        for project, fields in models.items():
+            fields = dict(fields)
+            variants = fields.pop("variants", {"default": {}})
+            folder = tmp_path / project
+            (folder / "manifests").mkdir(parents=True)
+            manifest = {
+                "schema_version": "2.0",
+                "model": {"id": project, "version": "1.0.0", "description": project},
+                "implementation": {"class_path": f"{project}.model.Model"},
+                **fields,
+            }
+            (folder / "model.json").write_text(json.dumps(manifest))
+            for variant, variant_fields in variants.items():
+                (folder / "manifests" / f"{variant}.json").write_text(
+                    json.dumps({"variant": variant, **variant_fields})
+                )
+        return Registry(models_dir=tmp_path)
+
+    return make

@@ -13,7 +13,13 @@ from rich.table import Table
 
 from vhmodels.models.registry import REGISTRY
 from vhmodels.utils import lima_utils
-from vhmodels.utils.uv_utils import MODEL_PYTHON, RAY_VERSION, model_uv_spec
+from vhmodels.utils.uv_utils import (
+    EXCLUDE_FILE,
+    IMAGE_PLATFORM,
+    MODEL_PYTHON,
+    RAY_VERSION,
+    REQUIREMENTS_FILE,
+)
 from vhmodels.utils.uv_utils import uv_build_cache_dir as _uv_build_cache_dir
 
 
@@ -97,29 +103,18 @@ def _determine_current_platform():
 
 
 def _image_build_args(project, manifest):
-    """Return the image build arguments of a model after checking its uv spec."""
-    uv_spec = model_uv_spec(manifest)
-    requirements_path = uv_spec.requirements_path
-    exclude_path = uv_spec.exclude_path
-
-    if manifest.runtimes.apptainer is None or requirements_path is None:
+    """Return the image build arguments of a model after checking its requirements."""
+    model_dir = Path(manifest.model_dir)
+    if not (model_dir / REQUIREMENTS_FILE).is_file():
         raise click.ClickException(
-            f"Apptainer dependency configuration is missing for project '{project}'."
-        )
-    if not requirements_path.is_file():
-        raise click.ClickException(
-            f"Apptainer requirements file not found at {requirements_path}"
-        )
-    if exclude_path is not None and not exclude_path.is_file():
-        raise click.ClickException(
-            f"Apptainer exclude file not found at {exclude_path}"
+            f"Model '{project}' has no {REQUIREMENTS_FILE} in {model_dir}."
         )
 
     return {
-        "MODEL_DIR": Path(manifest.model_dir).name,
-        "REQUIREMENTS_FILE": requirements_path.name,
-        "EXCLUDE_FILE": exclude_path.name if exclude_path else "",
-        "TORCH_BACKEND": uv_spec.torch_backend or "",
+        "MODEL_DIR": model_dir.name,
+        "REQUIREMENTS_FILE": REQUIREMENTS_FILE,
+        "EXCLUDE_FILE": EXCLUDE_FILE if (model_dir / EXCLUDE_FILE).is_file() else "",
+        "TORCH_BACKEND": manifest.image.torch_backend or "",
         "PYTHON_VERSION": MODEL_PYTHON,
         "RAY_VERSION": RAY_VERSION,
     }
@@ -148,9 +143,7 @@ def image_spec(projects, head):
         if project not in models:
             raise click.ClickException(f"Model '{project}' is not registered.")
     if not projects:
-        projects = [
-            name for name, manifest in models.items() if manifest.runtimes.apptainer
-        ]
+        projects = tuple(models)
 
     specs = []
     for project in projects:
@@ -181,20 +174,13 @@ def create_apptainer_image(project, output):
 
     manifest = REGISTRY.get_model(project)
 
+    # macOS builds the image in an ARM Lima VM with Rosetta.
     host_platform = _determine_current_platform()
     use_lima = host_platform.startswith("macos-")
-    if not use_lima and not host_platform.startswith("linux-"):
+    if not use_lima and host_platform != IMAGE_PLATFORM:
         raise click.ClickException(
-            "Apptainer images can only be built on Linux or on macOS with Lima."
-        )
-    # macOS builds the linux-x86_64 image in an ARM Lima VM with Rosetta.
-    target_platform = "linux-x86_64" if use_lima else host_platform
-
-    supported_platforms = manifest.supported_platforms
-    if target_platform not in supported_platforms:
-        raise click.ClickException(
-            f"Target platform '{target_platform}' is not supported; "
-            f"supported platforms are: {', '.join(supported_platforms)}"
+            f"Apptainer images are {IMAGE_PLATFORM}; build them on "
+            f"{IMAGE_PLATFORM} or on macOS with Lima."
         )
 
     package_dir = Path(__file__).resolve().parent.parent

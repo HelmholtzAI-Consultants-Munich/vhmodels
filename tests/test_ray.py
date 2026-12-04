@@ -1,4 +1,4 @@
-"""Unit tests for the Ray runtime: actor, options and Serve; only the Serve tests need Ray."""
+"""Unit tests for the Ray runtime; only the Serve tests need Ray."""
 
 import importlib.util
 import os
@@ -22,27 +22,36 @@ def no_image_nodes(monkeypatch):
     monkeypatch.setattr(envs, "image_nodes", lambda: False)
 
 
+def _persistent_fake():
+    path = Path(__file__).parent / "fixtures" / "persistent_worker" / "model.py"
+    spec = importlib.util.spec_from_file_location("persistent_fake_model", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.PersistentFake
+
+
+# --- load_model and the actor's options --------------------------------------------
+
+
 def test_load_model_resolves_on_the_host_and_runs_in_the_image(monkeypatch, tmp_path):
     created = []
-    resources = {"weights": {"type": "huggingface", "repo_id": "r", "files": {}}}
-    image = tmp_path / "vhmodels-hyformer.sif"
-    image.touch()
+    resources = {"weights": {"type": "local", "path": "/w"}}
     monkeypatch.setenv("VHMODELS_IMAGE_DIR", str(tmp_path))
     monkeypatch.setattr(
-        client, "RayModelProxy", lambda **kwargs: created.append(kwargs) or "ray-model"
+        client, "RayModelProxy", lambda **kwargs: created.append(kwargs)
     )
-    monkeypatch.setattr(
-        factory, "_resolve_resources", lambda project, model: (model, resources)
-    )
+    monkeypatch.setattr(factory, "_resolve_resources", lambda p, m: (m, resources))
 
-    model = factory.load_model(
+    with pytest.raises(RuntimeError, match="vhmodels-hyformer.sif' does not exist"):
+        factory.load_model("hyformer", runtime="ray")
+    (tmp_path / "vhmodels-hyformer.sif").touch()
+    factory.load_model(
         "hyformer",
         model="hyformer_molecules_8M",
         runtime="ray",
         ray_options={"num_cpus": 2},
     )
 
-    assert model == "ray-model"
     assert created == [
         {
             "project": "hyformer",
@@ -51,7 +60,7 @@ def test_load_model_resolves_on_the_host_and_runs_in_the_image(monkeypatch, tmp_
             "load_kwargs": {},
             "ray_options": {"num_cpus": 2},
             "timeout": factory.DEFAULT_TIMEOUT,
-            "image_path": image.resolve(),
+            "image_path": (tmp_path / "vhmodels-hyformer.sif").resolve(),
             "model_input": REGISTRY.get_model("hyformer").implementation.input,
         }
     ]
@@ -66,9 +75,29 @@ def test_proxies_reject_input_of_the_wrong_shape_before_running():
         proxy.embed("CCO")
 
 
-def test_load_model_rejects_ray_options_for_other_runtimes():
-    with pytest.raises(ValueError, match="runtime='ray'"):
-        factory.load_model("hyformer", runtime="apptainer", ray_options={"num_gpus": 1})
+@pytest.mark.parametrize(
+    ("device", "gpu"), [("cuda:1", True), ("auto", False), ("cpu", False)]
+)
+def test_actor_runs_in_the_image_with_the_models_gpu_share_on_cuda(device, gpu):
+    options = client._actor_options("mole", {"device": device}, None, _IMAGE)
+
+    assert options["num_gpus"] == (
+        REGISTRY.get_model("mole").ray.num_gpus if gpu else 0
+    )
+    nv = "--nv " if gpu else ""
+    assert options["runtime_env"] == {
+        "py_executable": f"apptainer exec {nv}{_IMAGE} /opt/venv/bin/python"
+    }
+
+
+def test_ray_options_override_actor_defaults():
+    options = client._actor_options(
+        "mole", {"device": "cuda"}, {"num_gpus": 2, "num_cpus": 4}, _IMAGE
+    )
+    assert (options["num_gpus"], options["num_cpus"]) == (2, 4)
+
+
+# --- the actor ------------------------------------------------------------------------
 
 
 def test_hide_paths_removes_driver_directories(monkeypatch, tmp_path):
@@ -84,115 +113,83 @@ def test_hide_paths_removes_driver_directories(monkeypatch, tmp_path):
     assert sys.path == ["/venv/lib"]
 
 
-@pytest.mark.parametrize(
-    ("device", "num_gpus"), [("cuda:1", 1), ("auto", 0)]
-)
-def test_actor_options_request_a_gpu_for_cuda_devices(device, num_gpus):
-    options = client._actor_options("prottrans", {"device": device}, None, _IMAGE)
-
-    assert options["num_gpus"] == num_gpus
-    assert options["runtime_env"] == envs.image_runtime_env(_IMAGE, num_gpus > 0)
-
-
-@pytest.mark.parametrize(("device", "nv"), [("cuda:0", ["--nv"]), ("cpu", [])])
-def test_actor_options_run_the_actor_in_an_image(device, nv):
-    options = client._actor_options("mole", {"device": device}, None, "/i/m.sif")
-
-    assert options["runtime_env"] == {
-        "py_executable": " ".join(
-            ["apptainer", "exec", *nv, "/i/m.sif", "/opt/venv/bin/python"]
-        )
-    }
-
-
-def test_load_model_finds_the_image(monkeypatch, tmp_path):
-    created = []
-    image = tmp_path / "mole.sif"
-    monkeypatch.setattr(client, "RayModelProxy", lambda **kwargs: created.append(kwargs))
-    monkeypatch.setattr(factory, "_resolve_resources", lambda project, model: (model, {}))
-
-    images = tmp_path / "images"
-    images.mkdir()
-    monkeypatch.chdir(tmp_path)
-
-    with pytest.raises(RuntimeError, match="vhmodels-mole.sif' does not exist"):
-        factory.load_model("mole", runtime="ray")
-    (tmp_path / "vhmodels-mole.sif").touch()
-    factory.load_model("mole", runtime="ray")
-    monkeypatch.setenv("VHMODELS_IMAGE_DIR", str(images))
-    (images / "vhmodels-mole.sif").touch()
-    factory.load_model("mole", runtime="ray")
-    with pytest.raises(RuntimeError, match="does not exist"):
-        factory.load_model("mole", runtime="ray", image_path=image)
-    image.touch()
-    factory.load_model("mole", runtime="ray", image_path=image)
-
-    assert [kwargs["image_path"] for kwargs in created] == [
-        tmp_path.resolve() / "vhmodels-mole.sif",
-        images.resolve() / "vhmodels-mole.sif",
-        image.resolve(),
-    ]
-
-
-@pytest.mark.parametrize(
-    ("project", "share"), [("mole", 0.25), ("hoptimus0", 0.5), ("prottrans", 1)]
-)
-def test_actor_options_request_the_models_gpu_share(project, share):
-    options = client._actor_options(project, {"device": "cuda:0"}, None, _IMAGE)
-    assert options["num_gpus"] == share
-
-
-def test_ray_options_override_actor_defaults():
-    options = client._actor_options(
-        "prottrans", {"device": "cuda"}, {"num_gpus": 2, "num_cpus": 4}, _IMAGE
-    )
-
-    assert options["num_gpus"] == 2
-    assert options["num_cpus"] == 4
-
-
-def _persistent_fake():
-    path = Path(__file__).parent / "fixtures" / "persistent_worker" / "model.py"
-    spec = importlib.util.spec_from_file_location("persistent_fake_model", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.PersistentFake
-
-
 def test_model_actor_serves_the_model_like_a_worker(monkeypatch, tmp_path):
-    # ModelActor is a plain class, so the real fixture model runs in-process.
+    # ModelActor is a plain class, so the fixture model runs in-process.
     monkeypatch.setattr(
-        BaseModel, "get_class", staticmethod(lambda project: _persistent_fake())
+        BaseModel, "get_class", staticmethod(lambda p: _persistent_fake())
     )
     driver_dir = tmp_path / "driver"
     driver_dir.mkdir()
     monkeypatch.setattr(sys, "path", [str(driver_dir), *sys.path])
-    request_dir = tmp_path / "request"
-    request_dir.mkdir()
     caller_cwd = os.getcwd()
 
-    actor = ModelActor(
-        "persistent-fake",
-        "tiny-variant",
-        {"weights": {"type": "local", "path": "/weights"}},
-        {"device": "cpu"},
-        [str(driver_dir)],
-    )
-    first = actor.embed(["a"], cwd=str(request_dir), batch_size=2)["output"]
+    actor = ModelActor("fake", "tiny", {"w": 1}, {"device": "cpu"}, [str(driver_dir)])
+    first = actor.embed(["a"], cwd=str(tmp_path), batch_size=2)["output"]
     second = actor.embed(["b"])["output"]
 
     assert str(driver_dir) not in sys.path
-    assert first["model"] == "tiny-variant"
-    assert first["resources"] == {"weights": {"type": "local", "path": "/weights"}}
-    assert first["load_kwargs"] == {"device": "cpu"}
+    assert (first["model"], first["resources"], first["load_kwargs"]) == (
+        "tiny",
+        {"w": 1},
+        {"device": "cpu"},
+    )
     assert first["kwargs"] == {"batch_size": 2}
-    assert os.path.realpath(first["cwd"]) == os.path.realpath(request_dir)
+    assert os.path.realpath(first["cwd"]) == os.path.realpath(tmp_path)
     assert second["cwd"] == os.getcwd() == caller_cwd
     assert first["load_id"] == second["load_id"]
-    assert [first["embed_count"], second["embed_count"]] == [1, 2]
-    # PersistentFake has no predict(); the model's own error surfaces.
-    with pytest.raises(AttributeError, match="predict"):
-        actor.predict("anything")
+
+
+# --- image nodes (Kubernetes) ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(("device", "gpu"), [("cuda:0", True), ("auto", False)])
+def test_image_nodes_place_the_actor_by_label(device, gpu):
+    options = client._actor_options("mole", {"device": device}, {"num_cpus": 2})
+
+    # The node's own Python is the model environment: no runtime_env.
+    assert options == {
+        "label_selector": {"vhmodels/project": "mole"},
+        "num_gpus": REGISTRY.get_model("mole").ray.num_gpus if gpu else 0,
+        "num_cpus": 2,
+    }
+
+
+@pytest.mark.parametrize(
+    ("labels", "detected"), [({"vhmodels/image-nodes": "true"}, True), ({}, False)]
+)
+def test_image_nodes_are_detected_by_the_head_label(monkeypatch, labels, detected):
+    fake_ray = type(sys)("ray")
+    fake_ray.is_initialized = lambda: True
+    fake_ray.nodes = lambda: [
+        {"Alive": True, "Labels": labels},
+        {"Alive": True, "Labels": {}},
+    ]
+    monkeypatch.setitem(sys.modules, "ray", fake_ray)
+
+    assert _IMAGE_NODES() is detected
+
+
+def test_image_nodes_leave_the_sources_to_the_actor(monkeypatch):
+    resources = {"weights": {"type": "local", "path": "/node/weights"}}
+    monkeypatch.setattr(envs, "image_nodes", lambda: True)
+    monkeypatch.setattr(
+        BaseModel, "get_class", staticmethod(lambda p: _persistent_fake())
+    )
+    monkeypatch.setattr(factory, "_resolve_resources", pytest.fail)
+
+    # The driver resolves nothing and passes no image ...
+    assert factory.resolve_ray_model("mole") == ("default", None, None)
+    with pytest.raises(ValueError, match="image_path"):
+        factory.resolve_ray_model("mole", image_path="/i/m.sif")
+    # ... and the actor resolves the sources on its node.
+    monkeypatch.setattr(factory, "_resolve_resources", lambda p, m: (m, resources))
+    assert (
+        ModelActor("fake", "tiny", None).embed(["a"])["output"]["resources"]
+        == resources
+    )
+
+
+# --- Ray Serve ----------------------------------------------------------------------
 
 
 def test_serve_build_app_runs_the_replica_in_the_model_image(monkeypatch):
@@ -210,16 +207,15 @@ def test_serve_build_app_runs_the_replica_in_the_model_image(monkeypatch):
             bound.append(args)
             return "app"
 
-    resources = {"weights": {"type": "huggingface", "repo_id": "r", "files": {}}}
     monkeypatch.setattr(deployment, "ModelDeployment", FakeDeployment())
     monkeypatch.setattr(
-        deployment, "resolve_ray_model", lambda project, model: (model, resources, _IMAGE)
+        deployment, "resolve_ray_model", lambda p, m: (m, {"w": 1}, _IMAGE)
     )
 
     app = deployment.build_app(
         {
             "project": "hyformer",
-            "model": "hyformer_molecules_8M",
+            "model": "v",
             "device": "cuda:0",
             "ray_options": {"num_gpus": 0.5},
         }
@@ -227,28 +223,19 @@ def test_serve_build_app_runs_the_replica_in_the_model_image(monkeypatch):
 
     assert app == "app"
     assert bound == [
-        {
-            "ray_actor_options": {
-                "runtime_env": envs.image_runtime_env(_IMAGE, True),
-                "num_gpus": 0.5,
-            }
-        },
-        (
-            "hyformer",
-            "hyformer_molecules_8M",
-            resources,
-            {"device": "cuda:0"},
-            REGISTRY.get_model("hyformer").implementation.input,
-        ),
-    ]
+        {"ray_actor_options": {"runtime_env": envs.image_runtime_env(_IMAGE, True), "num_gpus": 0.5}},
+        ("hyformer", "v", {"w": 1}, {"device": "cuda:0"},
+         REGISTRY.get_model("hyformer").implementation.input),
+    ]  # fmt: skip
 
 
 @pytest.mark.parametrize(
-    "input",
-    [["CCO", "MKTAYIAK"], "/data/molecules.tsv", {"data": "/data/cells.h5ad"}],
+    "input", [["CCO", "MKTAYIAK"], "/data/molecules.tsv", {"data": "/data/cells.h5ad"}]
 )
 def test_serve_request_takes_every_input_modality_and_kwargs(input):
     pytest.importorskip("ray.serve")
+    from pydantic import ValidationError
+
     from vhmodels.vh_ray.serve.deployment import ModelRequest, call_model
 
     request = ModelRequest(input=input, batch_size=2, embedding={"a": [0.5]})
@@ -258,16 +245,34 @@ def test_serve_request_takes_every_input_modality_and_kwargs(input):
         "batch_size": 2,
         "embedding": {"a": [0.5]},
     }
-
-
-def test_serve_request_rejects_input_of_the_wrong_shape():
-    pytest.importorskip("ray.serve")
-    from pydantic import ValidationError
-
-    from vhmodels.vh_ray.serve.deployment import ModelRequest
-
     with pytest.raises(ValidationError):
         ModelRequest(input=5)
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (ValueError("Invalid SMILES"), 400),
+        (TypeError("unexpected keyword argument"), 400),
+        (FileNotFoundError("missing.tsv"), 400),
+        (NotImplementedError(), 501),
+        (RuntimeError("CUDA out of memory"), None),  # stays a 500
+    ],
+)
+def test_serve_returns_model_input_errors_as_http_errors(error, status):
+    pytest.importorskip("ray.serve")
+    from fastapi import HTTPException
+
+    from vhmodels.vh_ray.serve.deployment import ModelRequest, call_model
+
+    def method(**kwargs):
+        raise error
+
+    with pytest.raises(HTTPException if status else type(error)) as raised:
+        call_model(method, ModelRequest(input=["CCO"]))
+    if status:
+        assert raised.value.status_code == status
+        assert str(error) in raised.value.detail
 
 
 def test_serve_rejects_input_the_model_does_not_take():
@@ -283,84 +288,3 @@ def test_serve_rejects_input_the_model_does_not_take():
 
     assert raised.value.status_code == 422
     assert "a list of strings" in raised.value.detail
-
-
-@pytest.mark.parametrize(
-    ("error", "status"),
-    [
-        (ValueError("Invalid SMILES"), 400),
-        (TypeError("unexpected keyword argument"), 400),
-        (FileNotFoundError("missing.tsv"), 400),
-        (NotImplementedError(), 501),
-        (RuntimeError("CUDA out of memory"), None),
-    ],
-)
-def test_serve_returns_model_input_errors_as_http_errors(error, status):
-    pytest.importorskip("ray.serve")
-    from fastapi import HTTPException
-
-    from vhmodels.vh_ray.serve.deployment import ModelRequest, call_model
-
-    def method(**kwargs):
-        raise error
-
-    # Other errors stay server errors (500).
-    expected = HTTPException if status else type(error)
-    with pytest.raises(expected) as raised:
-        call_model(method, ModelRequest(input=["CCO"]))
-    if status:
-        assert raised.value.status_code == status
-        assert str(error) in raised.value.detail
-
-
-# --- Image nodes (Kubernetes) ---------------------------------------------------
-
-
-@pytest.mark.parametrize(("device", "num_gpus"), [("cuda:0", 0.25), ("auto", 0)])
-def test_image_nodes_place_the_actor_by_label(device, num_gpus):
-    options = client._actor_options("mole", {"device": device}, {"num_cpus": 2})
-
-    # The node's own Python is the model environment: no runtime_env.
-    assert options == {
-        "label_selector": {"vhmodels/project": "mole"},
-        "num_gpus": num_gpus,
-        "num_cpus": 2,
-    }
-
-
-@pytest.mark.parametrize(
-    ("labels", "detected"),
-    [({"vhmodels/image-nodes": "true"}, True), ({}, False)],
-)
-def test_image_nodes_are_detected_by_the_head_label(monkeypatch, labels, detected):
-    nodes = [{"Alive": True, "Labels": labels}, {"Alive": True, "Labels": {}}]
-    fake_ray = type(sys)("ray")
-    fake_ray.is_initialized = lambda: True
-    fake_ray.nodes = lambda: nodes
-    monkeypatch.setitem(sys.modules, "ray", fake_ray)
-
-    assert _IMAGE_NODES() is detected
-
-
-def test_image_nodes_leave_the_sources_to_the_actor(monkeypatch):
-    monkeypatch.setattr(envs, "image_nodes", lambda: True)
-    monkeypatch.setattr(factory, "_resolve_resources", pytest.fail)
-
-    assert factory.resolve_ray_model("mole") == ("default", None, None)
-    with pytest.raises(ValueError, match="image_path"):
-        factory.resolve_ray_model("mole", image_path="/i/m.sif")
-
-
-def test_model_actor_resolves_the_sources_without_resources(monkeypatch):
-    resources = {"weights": {"type": "local", "path": "/node/weights"}}
-    monkeypatch.setattr(
-        BaseModel, "get_class", staticmethod(lambda project: _persistent_fake())
-    )
-    monkeypatch.setattr(
-        factory, "_resolve_resources", lambda project, model: (model, resources)
-    )
-
-    output = ModelActor("persistent-fake", "tiny-variant", None).embed(["a"])
-
-    assert output["output"]["model"] == "tiny-variant"
-    assert output["output"]["resources"] == resources

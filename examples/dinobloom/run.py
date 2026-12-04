@@ -8,12 +8,11 @@ from pathlib import Path
 import vhmodels
 
 
-default_data_dir = Path(__file__).resolve().parent.parent / "example_data"
-data_dir = Path(os.environ.get("VHMODELS_DATA_DIR", str(default_data_dir)))
+data_dir = Path(__file__).resolve().parent / "data"
 output_dir = Path(os.environ.get("VHMODELS_OUTPUT_DIR", "output"))
 
 with vhmodels.load_model(project="dinobloom", model="s") as model:
-    embeddings = model.embed(input=str(data_dir / "DinoBloom" / "001.bmp"))
+    embeddings = model.embed(input=str(data_dir / "001.bmp"))
 
 output_path = output_dir / "dinobloom_embeddings.txt"
 output_path.parent.mkdir(parents=True, exist_ok=True)

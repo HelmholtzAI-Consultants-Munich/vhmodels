@@ -88,7 +88,7 @@ Then, in another terminal, use [Ray Serve](../docs/ray.md#ray-serve) with
 Serve URL `localhost:8000`:
 
 ```bash
-curl -F input=@example_data/MolE/examples_molecules.tsv localhost:8000/mole/predict/files
+curl -F input=@examples/mole/data/examples_molecules.tsv localhost:8000/mole/predict/files
 ```
 
 Ray Jobs and other `ray` commands need the Ray token; load it into the
@@ -137,7 +137,7 @@ Clients on campus or VPN then use Serve URL `https://<ingress address>/vhmodels`
 without kubectl:
 
 ```bash
-curl -k -F input=@example_data/MolE/examples_molecules.tsv https://<ingress address>/vhmodels/mole/predict/files
+curl -k -F input=@examples/mole/data/examples_molecules.tsv https://<ingress address>/vhmodels/mole/predict/files
 ```
 
 - **No authentication:** anyone on campus or VPN can send requests. Remove access with `kubectl -n chc delete -f k8s/ingress.yaml`.
@@ -153,5 +153,5 @@ name, label (`vhmodels/project=<model id>`), resources and volume size. Then add
 its app to `serve.yaml` and its test to `test_spec` in `run.sh`.
 
 - **More memory** for bigger variants: raise `requests` and `limits` together.
-- **GPU workers** request `nvidia.com/gpu: 1`, tolerate the GPU nodes' taint and start Ray with `--num-gpus=1`, like `models/hoptimus0.yaml`. Their Serve app sets `device: cuda:0`; the model's GPU share in `model.json` (`runtimes.ray.num_gpus`, 0.5 for H-Optimus-0) leaves the rest of the GPU to Ray jobs.
+- **GPU workers** request `nvidia.com/gpu: 1`, tolerate the GPU nodes' taint and start Ray with `--num-gpus=1`, like `models/hoptimus0.yaml`. Their Serve app sets `device: cuda:0`; the model's GPU share in `model.json` (`ray.num_gpus`, 0.5 for H-Optimus-0) leaves the rest of the GPU to Ray jobs.
 - **Gated models** read `HF_TOKEN` from a Secret, like `models/hoptimus0.yaml`.

@@ -18,8 +18,8 @@ Get the model images ([Model images](#model-images)), then run your scripts
 with `.venv/bin/python` and `runtime="ray"`.
 
 - **Cluster.** `load_model` connects to the cluster in `RAY_ADDRESS`, otherwise it starts a local one.
-- **GPUs.** `device="cuda:0"` gives the actor the model's GPU share, `runtimes.ray.num_gpus` in its `model.json` (default 1), so small models share a GPU. Other actor options go in `ray_options`, e.g. `{"num_gpus": 1}`.
-- **Examples.** The scripts in [examples/](../examples/) run unchanged with `VHMODELS_RUNTIME=ray`. [examples/ray/two_models.py](../examples/ray/two_models.py) runs two models in parallel.
+- **GPUs.** `device="cuda:0"` gives the actor the model's GPU share, `ray.num_gpus` in its `model.json` (default 1), so small models share a GPU. Other actor options go in `ray_options`, e.g. `{"num_gpus": 1}`.
+- **Examples.** The `run.py` scripts in [examples/](../examples/) run unchanged with `VHMODELS_RUNTIME=ray`. [examples/ray/two_models.py](../examples/ray/two_models.py) runs two models in parallel.
 - **Inputs.** Paths must be visible where the actor runs; relative paths need a shared filesystem.
 
 ## Model images
@@ -43,7 +43,7 @@ starts a long-lived single-node Ray cluster; scripts run on it as
 | Prepare | Per model, `sbatch slurm/pull_image.sbatch /abs/config.json <project>`, with a copy of [`ray/config.json`](../slurm/ray/config.json) ([Slurm jobs](../slurm/README.md)) |
 | Start | `sbatch slurm/ray/cluster.sbatch /abs/config.json [/abs/serve.yaml]`; the log prints `RAY_ADDRESS`; a Serve config is deployed at start |
 | Connect | `export PATH=<repo>/.venv/bin:$PATH` and `source ~/.vhmodels/ray-cluster.env`, which the cluster job writes |
-| Submit | `ray job submit --working-dir examples -- python mole.py` |
+| Submit | `ray job submit --working-dir examples/mole -- python run.py` |
 | Monitor | `ray job list`, `ray job logs -f <id>`, dashboard at `RAY_ADDRESS` |
 | Cancel a job | `ray job stop <id>` |
 | Serve models | `serve deploy examples/ray/serve.yaml`; see [Ray Serve](#ray-serve) |
@@ -51,7 +51,7 @@ starts a long-lived single-node Ray cluster; scripts run on it as
 
 - **Scripts are unchanged.** `load_model(runtime="ray")` inside a job connects to the cluster; `--no-wait` returns right after submitting.
 - **Environment.** Jobs get the caches, `VHMODELS_RUNTIME=ray`, `VHMODELS_DEVICE=cuda:0`, `VHMODELS_IMAGE_DIR`, `VHMODELS_DATA_DIR` and `VHMODELS_OUTPUT_DIR` from the config. Per-job settings go in `--runtime-env-json`.
-- **Paths.** Inputs and outputs must live under `DATA_DIR` or `OUTPUT_DIR`; model images see only those and the caches.
+- **Paths.** Model images see only `DATA_DIR`, `OUTPUT_DIR`, the caches and `/tmp`, where Ray unpacks a job's `--working-dir`; inputs and outputs must live there.
 - **GPUs.** 2 GPUs by default, shared by the model actors according to their GPU shares. Other GPUs, e.g. A100 MIG slices: `sbatch --gres=gpu:a100_3g.20gb:2 ...` (longer queue).
 
 ## Ray Serve

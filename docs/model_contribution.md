@@ -5,9 +5,8 @@ Thank you for adding your model to `vhmodels`! The steps:
 1. [Upload the weights](#step-1-upload-the-weights)
 2. [Write the model card](#step-2-write-the-model-card)
 3. [Add the model folder](#step-3-add-the-model-folder)
-4. [Add example data](#step-4-add-example-data)
-5. [Add an example script](#step-5-add-an-example-script)
-6. [Update the catalog](#step-6-update-the-catalog)
+4. [Add an example](#step-4-add-an-example)
+5. [Update the catalog](#step-5-update-the-catalog)
 
 The [Reference](#reference) at the end describes the manifest fields in detail.
 
@@ -46,12 +45,13 @@ vh_developer: Doe et al. (Example Lab, Helmholtz Munich)
 
 ```text
 vhmodels/models/YourModel/
-├── model.json                              what all variants share
+├── __init__.py                 empty; makes the folder a regular package
+├── model.json                  what all variants share
 ├── manifests/
-│   └── default.json                        one file per variant
-├── model.py                                loads and runs the model
-├── requirements.linux-x86_64.txt           packages for the model's images
-└── requirements-exclude.linux-x86_64.txt   optional
+│   └── default.json            one file per variant
+├── model.py                    loads and runs the model
+├── requirements.txt            packages for the model's images
+└── requirements-exclude.txt    optional
 ```
 
 Both JSON files are checked when the model loads; unknown fields are errors.
@@ -60,7 +60,7 @@ Both JSON files are checked when the model loads; unknown fields are errors.
 
 ```json
 {
-    "schema_version": "1.0",
+    "schema_version": "2.0",
     "model": {
         "id": "<your_model>",
         "version": "1.0.0",
@@ -72,15 +72,8 @@ Both JSON files are checked when the model loads; unknown fields are errors.
         "class_path": "<Your_model>.model.<Your_model>",
         "input": { "type": "sequences" }
     },
-    "supported_platforms": ["linux-x86_64"],
-    "runtimes": {
-        "uv": {
-            "requirements": "requirements.linux-x86_64.txt",
-            "torch_backend": "cu126"
-        },
-        "apptainer": { "platform": "linux-x86_64" },
-        "ray": { "num_gpus": 0.25 }
-    },
+    "image": { "torch_backend": "cu126" },
+    "ray": { "num_gpus": 0.25 },
     "sources": {
         "weights": {
             "type": "huggingface",
@@ -91,9 +84,8 @@ Both JSON files are checked when the model loads; unknown fields are errors.
 ```
 
 - **`implementation.input`** is what `embed` and `predict` take: `sequences`, `file`, `images`, or `named_files` with `keys` ([input types](../vhmodels/models/README.md#input-types)). Other shapes are rejected before your model runs; your model still checks the values (valid SMILES, image size, table columns).
-- **`supported_platforms`** must include `linux-x86_64`, the platform of the images.
-- **`runtimes.uv`** is the dependency spec of the images; `runtimes.apptainer` needs it. `torch_backend` (optional) selects the uv PyTorch backend. `exclude` (optional) names an excludes file.
-- **`runtimes.ray.num_gpus`** (optional, default 1) is the model's share of a GPU under Ray, e.g. `0.25` lets four copies share one GPU. Ray uses it for scheduling only; it does not limit GPU memory.
+- **`image.torch_backend`** (optional) selects the uv PyTorch backend of the model's image, e.g. `cu126`. Without it, uv installs PyTorch from PyPI.
+- **`ray.num_gpus`** (optional, default 1) is the model's share of a GPU under Ray, e.g. `0.25` lets four copies share one GPU. Ray uses it for scheduling only; it does not limit GPU memory.
 - **`sources`** are the model's resources ([Sources](#sources)). vhmodels downloads them before the model loads.
 - **`card`** names the model card for the catalog ([Model card](#model-card)).
 
@@ -116,8 +108,8 @@ has `manifests/default.json`, and `model` can be left out.
 
 ### Dependencies
 
-- **`requirements.linux-x86_64.txt`**: the model's packages and versions in pip syntax, installable on Python 3.11. List only what the model needs, not `pydantic` or other `vhmodels` dependencies. Ubuntu packages go in both `vhmodels/envs/Apptainer` and `vhmodels/envs/Dockerfile`.
-- **`requirements-exclude.linux-x86_64.txt`** (optional): only when a transitive dependency conflicts with a package the model needs, as with Hyformer's legacy `rdkit-pypi`. One requirement per line, with a comment explaining why. Reference it in `runtimes.uv.exclude`.
+- **`requirements.txt`**: the model's packages and versions in pip syntax, installable on Python 3.11. List only what the model needs, not `pydantic` or other `vhmodels` dependencies. Ubuntu packages go in both `vhmodels/envs/Apptainer` and `vhmodels/envs/Dockerfile`.
+- **`requirements-exclude.txt`** (optional): only when a transitive dependency conflicts with a package the model needs, as with Hyformer's legacy `rdkit-pypi`. One requirement per line, with a comment explaining why. The image build uses it when it exists.
 
 ### model.py
 
@@ -149,17 +141,14 @@ class YourModel(BaseModel):
         pass
 ```
 
-## Step 4: Add example data
+## Step 4: Add an example
 
-If needed, add a small input file to `example_data/<YourModel>/`.
+Add `examples/<your_model>/run.py`, following the existing ones, so the model
+runs locally and through the [Slurm jobs](../slurm/README.md). Put small input
+files in `examples/<your_model>/data/`; `run.py` reads them from there. List the
+example in the README's examples table.
 
-## Step 5: Add an example script
-
-Add `examples/<your_model>.py`, following the existing scripts, so the model
-runs locally and through the [Slurm jobs](../slurm/README.md). List it in the
-README's examples table.
-
-## Step 6: Update the catalog
+## Step 5: Update the catalog
 
 ```bash
 vh-checker catalog

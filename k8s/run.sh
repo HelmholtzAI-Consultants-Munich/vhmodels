@@ -36,21 +36,21 @@ test_spec() {
     SCRIPT=
     case $1 in
         mole)
-            FILES=(examples/mole.py example_data/MolE/examples_molecules.tsv)
-            JOB='python examples/mole.py && head -n 6 output/mole_predictions.tsv'
+            FILES=(examples/mole/run.py examples/mole/data/examples_molecules.tsv)
+            JOB='python examples/mole/run.py && head -n 6 output/mole_predictions.tsv'
             ROUTE=/mole/predict/files
             REQUEST=(-F "input=@$ROOT/${FILES[1]}")
             ;;
         dinobloom)
-            FILES=(examples/dinobloom.py example_data/DinoBloom/001.bmp)
-            JOB='python examples/dinobloom.py'
+            FILES=(examples/dinobloom/run.py examples/dinobloom/data/001.bmp)
+            JOB='python examples/dinobloom/run.py'
             ROUTE=/dinobloom/embed/files
             REQUEST=(-F "input=@$ROOT/${FILES[1]}")
             ;;
         hoptimus0)
-            # examples/hoptimus0.py on cuda:0; the job and the Serve replica
+            # examples/hoptimus0/run.py on cuda:0; the job and the Serve replica
             # take half the GPU each (H-Optimus-0's model.json).
-            FILES=(example_data/H-Optimus-0/TUM-AACHEHDV.tif)
+            FILES=(examples/hoptimus0/data/TUM-AACHEHDV.tif)
             read -r -d '' SCRIPT <<EOF || true
 import vhmodels
 
@@ -64,22 +64,22 @@ EOF
             REQUEST=(-F "input=@$ROOT/${FILES[0]}")
             ;;
         hyformer)
-            FILES=(examples/hyformer.py example_data/Hyformer/molecules.smi
-                example_data/Hyformer/peptides.txt)
-            JOB='python examples/hyformer.py'
+            FILES=(examples/hyformer/run.py examples/hyformer/data/molecules.smi
+                examples/hyformer/data/peptides.txt)
+            JOB='python examples/hyformer/run.py'
             ROUTE=/hyformer/embed
             REQUEST=(-H 'Content-Type: application/json' -d '{"input": ["CCO", "c1ccccc1O"]}')
             ;;
         nicheformer)
-            FILES=(examples/nicheformer.py example_data/Nicheformer/xenium_mean_script.npy
-                example_data/Nicheformer/preprocessed/Xenium_Preview_Human_Non_diseased_Lung_With_Add_on_FFPE_outs_sample-1000.h5ad)
-            JOB='python examples/nicheformer.py'
+            FILES=(examples/nicheformer/run.py examples/nicheformer/data/xenium_mean_script.npy
+                examples/nicheformer/data/preprocessed/Xenium_Preview_Human_Non_diseased_Lung_With_Add_on_FFPE_outs_sample-1000.h5ad)
+            JOB='python examples/nicheformer/run.py'
             ROUTE=/nicheformer/embed/files
             REQUEST=(-F "technology_mean=@$ROOT/${FILES[1]}" -F "data=@$ROOT/${FILES[2]}"
                 -F 'kwargs={"max_cells": 4}')
             ;;
         prottrans)
-            # examples/prottrans.py uses prot_t5_xxl_bfd, which does not fit the
+            # examples/prottrans/run.py uses prot_t5_xxl_bfd, which does not fit the
             # pod (models/prottrans.yaml): the same call with Serve's variant.
             read -r -d '' SCRIPT <<'EOF' || true
 import vhmodels

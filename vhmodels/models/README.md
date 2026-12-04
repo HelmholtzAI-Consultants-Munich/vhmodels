@@ -31,7 +31,6 @@ A ViT (Vision Transformer) built upon DINOv2 (Meta AI) and trained on data of si
 - **Project:** `dinobloom`
 - **Capabilities:** `embed`
 - **Input:** images
-- **Platforms:** linux-x86_64
 - **Citation:** <https://arxiv.org/abs/2404.05022>
 
 | Variant | Parameters | Model card |
@@ -48,7 +47,6 @@ H-Optimus-0 extracts 1536-dimensional features from H&E histology tiles with a 1
 - **Project:** `hoptimus0`
 - **Capabilities:** `embed`
 - **Input:** images
-- **Platforms:** linux-x86_64
 - **Citation:** <https://github.com/bioptimus/releases/tree/main/models/h-optimus/v0>
 - **Access:** gated on Hugging Face; request access on the model card and log in with `hf auth login`
 
@@ -63,7 +61,6 @@ A joint transformer-based model that unifies a generative decoder with a predict
 - **Project:** `hyformer`
 - **Capabilities:** `embed`
 - **Input:** sequences
-- **Platforms:** linux-x86_64
 - **Citation:** <https://arxiv.org/abs/2504.16559>
 
 | Variant | Parameters | Model card |
@@ -80,7 +77,6 @@ MolE learns task-independent molecular representations of chemicals via Graph Is
 - **Project:** `mole`
 - **Capabilities:** `embed`, `predict`
 - **Input:** file
-- **Platforms:** linux-x86_64
 - **Citation:** <https://doi.org/10.1038/s41467-025-58804-4>
 
 | Variant | Parameters | Model card |
@@ -94,7 +90,6 @@ A transformer-based foundation model for single-cell and spatial omics.
 - **Project:** `nicheformer`
 - **Capabilities:** `embed`
 - **Input:** named_files (technology_mean, data)
-- **Platforms:** linux-x86_64
 - **Citation:** <https://doi.org/10.1038/s41592-025-02814-z>
 
 | Variant | Parameters | Model card |
@@ -108,7 +103,6 @@ State of the art pre-trained models for proteins.
 - **Project:** `prottrans`
 - **Capabilities:** `embed`
 - **Input:** sequences
-- **Platforms:** linux-x86_64
 - **Citation:** <https://doi.org/10.1109/TPAMI.2021.3095381>
 
 | Variant | Parameters | Model card |

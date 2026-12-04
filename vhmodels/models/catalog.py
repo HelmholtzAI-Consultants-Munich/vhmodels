@@ -266,7 +266,6 @@ def render(models):
             + ", ".join(f"`{name}`" for name in manifest.implementation.capabilities)
         )
         lines.append(f"- **Input:** {_input(manifest)}")
-        lines.append(f"- **Platforms:** {', '.join(manifest.supported_platforms)}")
         citations = model.values("citation")
         lines.append(
             "- **Citation:** " + (", ".join(_link(url) for url in citations) or "—")

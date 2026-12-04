@@ -8,8 +8,7 @@ from pathlib import Path
 import vhmodels
 
 
-default_data_dir = Path(__file__).resolve().parent.parent / "example_data"
-data_dir = Path(os.environ.get("VHMODELS_DATA_DIR", str(default_data_dir))) / "Nicheformer"
+data_dir = Path(__file__).resolve().parent / "data"
 output_dir = Path(os.environ.get("VHMODELS_OUTPUT_DIR", "output"))
 
 with vhmodels.load_model(project="nicheformer") as model:

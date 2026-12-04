@@ -4,7 +4,7 @@ from typing import Annotated, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "2.0"
 
 
 class _Strict(BaseModel):
@@ -67,35 +67,19 @@ Source = Annotated[
 ]
 
 
-# --- Runtimes -----------------------------------------------------------------
+# --- Image and Ray ------------------------------------------------------------
 
 
-class UvRuntime(_Strict):
-    """uv dependency spec of the model's images; the Python is ``uv_utils.MODEL_PYTHON``."""
+class Image(_Strict):
+    """Build options of the model's image; its packages are in ``requirements.txt``."""
 
-    requirements: str
-    exclude: Optional[str] = None
     torch_backend: Optional[str] = None
 
 
-class ApptainerRuntime(_Strict):
-    platform: str
+class Ray(_Strict):
+    """The model's GPU share under Ray; it schedules only, it does not limit memory."""
 
-
-class RayRuntime(_Strict):
     num_gpus: float = Field(default=1, gt=0)
-
-
-class Runtimes(_Strict):
-    uv: Optional[UvRuntime] = None
-    apptainer: Optional[ApptainerRuntime] = None
-    ray: Optional[RayRuntime] = None
-
-    @model_validator(mode="after")
-    def _apptainer_needs_uv(self):
-        if self.apptainer is not None and self.uv is None:
-            raise ValueError("runtimes.apptainer requires runtimes.uv")
-        return self
 
 
 # --- Identity / implementation -------------------------------------------------
@@ -174,8 +158,8 @@ class ModelManifest(_Strict):
     schema_version: str
     model: ModelIdentity
     implementation: Implementation
-    runtimes: Runtimes
-    supported_platforms: List[str]
+    image: Image = Field(default_factory=Image)
+    ray: Ray = Field(default_factory=Ray)
     sources: Dict[str, Source] = Field(default_factory=dict)
     card: Optional[Card] = None
     # Populated by Registry after loading; absent from the on-disk JSON.
@@ -202,8 +186,8 @@ class ResolvedManifest(_Strict):
     schema_version: str
     model: ModelIdentity
     implementation: Implementation
-    runtimes: Runtimes
-    supported_platforms: List[str]
+    image: Image
+    ray: Ray
     variant: str
     description: str
     params: Optional[str] = None

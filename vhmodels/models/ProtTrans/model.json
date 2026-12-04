@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "model": {
     "id": "prottrans",
     "version": "1.0.0",
@@ -11,13 +11,6 @@
     "class_path": "ProtTrans.model.ProtTrans",
     "capabilities": ["embed"],
     "input": { "type": "sequences" }
-  },
-  "supported_platforms": ["linux-x86_64"],
-  "runtimes": {
-    "uv": {
-      "requirements": "requirements.linux-x86_64.txt"
-    },
-    "apptainer": { "platform": "linux-x86_64" }
   },
   "sources": {
     "tokenizer": {

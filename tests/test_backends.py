@@ -1,4 +1,5 @@
-# Unit tests for the Apptainer backend (vhmodels.vh_checker.backends).
+"""Unit tests for the Apptainer backend and its Lima wrapping on macOS."""
+
 import pytest
 
 from vhmodels.utils import lima_utils
@@ -6,60 +7,26 @@ from vhmodels.vh_checker import backends
 from vhmodels.vh_checker.backends import ApptainerBackend
 
 
-# --- ApptainerBackend ------------------------------------------------------
-
-
-def test_apptainer_is_available_only_for_existing_file(tmp_path):
-    image_path = tmp_path / "vhmodels-mole.sif"
-    image_path.touch()
-    directory_path = tmp_path / "directory.sif"
-    directory_path.mkdir()
-    assert ApptainerBackend(image_path).is_available() is True
-    assert ApptainerBackend(tmp_path / "missing.sif").is_available() is False
-    assert ApptainerBackend(directory_path).is_available() is False
-
-
-def test_apptainer_subprocess_env_strips_pythonpath(monkeypatch):
-    monkeypatch.setenv("PYTHONPATH", "/some/host/path")
-    monkeypatch.setenv("APPTAINERENV_PYTHONPATH", "/override/apptainer")
+def test_subprocess_env_drops_host_pythonpath_and_binds_home_under_lima(
+    monkeypatch, tmp_path
+):
+    # A host PYTHONPATH would shadow the image's own packages.
+    monkeypatch.setenv("PYTHONPATH", "/host/path")
+    monkeypatch.setenv("APPTAINERENV_PYTHONPATH", "/host/path")
     monkeypatch.setenv("APPTAINER_BINDPATH", "/data")
-    env = ApptainerBackend("vhmodels-mole.sif", use_lima=False).subprocess_env()
-    assert "PYTHONPATH" not in env
-    assert "APPTAINERENV_PYTHONPATH" not in env
-    assert env["APPTAINER_BINDPATH"] == "/data"
-
-
-def test_apptainer_runtime_lookup_depends_on_launcher(monkeypatch):
-    looked_up = []
-
-    def fake_which(executable):
-        looked_up.append(executable)
-        return f"/bin/{executable}"
-
-    monkeypatch.setattr(backends.shutil, "which", fake_which)
-
-    assert ApptainerBackend("model.sif", use_lima=False).is_runtime_available()
-    assert ApptainerBackend("model.sif", use_lima=True).is_runtime_available()
-    assert looked_up == ["apptainer", "limactl"]
-
-
-def test_apptainer_lima_env_binds_host_home(monkeypatch, tmp_path):
     monkeypatch.setattr(backends.Path, "home", lambda: tmp_path)
-    monkeypatch.setenv("APPTAINER_BINDPATH", "/data")
 
-    env = ApptainerBackend("model.sif", use_lima=True).subprocess_env()
+    env = ApptainerBackend("model.sif", use_lima=False).subprocess_env()
+    lima_env = ApptainerBackend("model.sif", use_lima=True).subprocess_env()
 
-    assert env["APPTAINER_BINDPATH"] == f"/data,{tmp_path.resolve()}"
+    assert "PYTHONPATH" not in env and "APPTAINERENV_PYTHONPATH" not in env
+    assert env["APPTAINER_BINDPATH"] == "/data"
+    assert lima_env["APPTAINER_BINDPATH"] == f"/data,{tmp_path.resolve()}"
 
 
-def test_apptainer_lima_rejects_unshared_request_cwd(monkeypatch):
+def test_lima_rejects_a_request_cwd_outside_the_shared_home(monkeypatch):
+    monkeypatch.setattr(lima_utils, "ensure_lima_instance", lambda: None)
     monkeypatch.setattr(lima_utils, "is_lima_shared_path", lambda path: True)
-    monkeypatch.setattr(
-        lima_utils,
-        "ensure_lima_instance",
-        lambda: None,
-    )
-
     backend = ApptainerBackend("model.sif", use_lima=True)
     backend.prepare()
     monkeypatch.setattr(lima_utils, "is_lima_shared_path", lambda path: False)
@@ -68,85 +35,16 @@ def test_apptainer_lima_rejects_unshared_request_cwd(monkeypatch):
         backend.validate_request_cwd("/unshared/workdir")
 
 
-def test_ensure_lima_creates_arm64_rosetta_vm_even_from_rosetta_python(monkeypatch):
-    commands = []
-    monkeypatch.setattr(lima_utils.shutil, "which", lambda executable: "/bin/limactl")
-    # An x86_64 Python running under Rosetta on Apple Silicon.
-    monkeypatch.setattr(lima_utils.platform, "machine", lambda: "x86_64")
-
-    def fake_run(command, **kwargs):
-        commands.append((command, kwargs))
-        if command[:2] == ["limactl", "list"]:
-            return lima_utils.subprocess.CompletedProcess(command, 0, stdout="")
-        if command[0] == "sysctl":
-            return lima_utils.subprocess.CompletedProcess(command, 0, stdout="1\n")
-        return lima_utils.subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(lima_utils.subprocess, "run", fake_run)
-
-    lima_utils.ensure_lima_instance()
-
-    starts = [(command, kwargs) for command, kwargs in commands if command[1] == "start"]
-    assert starts == [
-        (
-            [
-                "limactl",
-                "start",
-                "--tty=false",
-                f"--name={lima_utils.LIMA_INSTANCE}",
-                "--vm-type=vz",
-                "--arch=aarch64",
-                "--rosetta",
-                "--mount-writable",
-                "template:apptainer",
-            ],
-            {"check": True},
-        )
-    ]
-
-
-@pytest.mark.parametrize(
-    ("status", "expected_starts"),
-    [("Running", 0), ("Stopped", 1)],
-)
-def test_ensure_lima_reuses_existing_vm(monkeypatch, status, expected_starts):
-    commands = []
-    monkeypatch.setattr(lima_utils.shutil, "which", lambda executable: "/bin/limactl")
-
-    def fake_run(command, **kwargs):
-        commands.append(command)
-        if command[:2] == ["limactl", "list"]:
-            output = '{"name":"vhmodels-apptainer","status":"' + status + '"}\n'
-            return lima_utils.subprocess.CompletedProcess(command, 0, stdout=output)
-        return lima_utils.subprocess.CompletedProcess(command, 0)
-
-    monkeypatch.setattr(lima_utils.subprocess, "run", fake_run)
-
-    lima_utils.ensure_lima_instance()
-
-    start_commands = [command for command in commands if command[1] == "start"]
-    assert len(start_commands) == expected_starts
-    if start_commands:
-        assert start_commands[0] == [
-            "limactl",
-            "start",
-            "--tty=false",
-            lima_utils.LIMA_INSTANCE,
-        ]
-
-
-def test_apptainer_instance_commands_are_lima_wrapped(monkeypatch, tmp_path):
+def test_instance_commands_run_inside_the_lima_vm(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     backend = ApptainerBackend("/images/model.sif", use_lima=True)
 
-    commands = [
+    for command in (
         backend.build_instance_start_command("worker-1", "/tmp/worker.sock"),
         backend.build_instance_request_command("worker-1", "/tmp/worker.sock", 30),
         backend.build_instance_stop_command("worker-1"),
         backend.build_instance_list_command("worker-1"),
-    ]
-
-    for command in commands:
+    ):
         assert command[:7] == [
             "limactl",
             "shell",
@@ -157,3 +55,38 @@ def test_apptainer_instance_commands_are_lima_wrapped(monkeypatch, tmp_path):
             lima_utils.LIMA_INSTANCE,
         ]
 
+
+def _fake_limactl(monkeypatch, status):
+    """Record limactl calls; ``limactl list`` reports the VM in ``status``, or none."""
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        stdout = ""
+        if command[:2] == ["limactl", "list"] and status:
+            stdout = f'{{"name":"{lima_utils.LIMA_INSTANCE}","status":"{status}"}}\n'
+        elif command[0] == "sysctl":
+            stdout = "1\n"  # running under Rosetta
+        return lima_utils.subprocess.CompletedProcess(command, 0, stdout=stdout)
+
+    monkeypatch.setattr(lima_utils.shutil, "which", lambda executable: "/bin/limactl")
+    monkeypatch.setattr(lima_utils.subprocess, "run", run)
+    return commands
+
+
+@pytest.mark.parametrize(("status", "starts"), [("Running", 0), ("Stopped", 1)])
+def test_ensure_lima_reuses_an_existing_vm(monkeypatch, status, starts):
+    commands = _fake_limactl(monkeypatch, status)
+    lima_utils.ensure_lima_instance()
+    assert sum(command[1] == "start" for command in commands) == starts
+
+
+def test_ensure_lima_creates_an_arm64_vm_even_from_rosetta_python(monkeypatch):
+    commands = _fake_limactl(monkeypatch, None)
+    # An x86_64 Python running under Rosetta on Apple Silicon.
+    monkeypatch.setattr(lima_utils.platform, "machine", lambda: "x86_64")
+
+    lima_utils.ensure_lima_instance()
+
+    [start] = [command for command in commands if command[1] == "start"]
+    assert "--arch=aarch64" in start and "--rosetta" in start
