@@ -171,6 +171,45 @@ jobs:
               print('torch', torch.__version__, 'cuda', torch.version.cuda)
           "
 
+      - name: Run the example
+        if: matrix.model.model_dir
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          EXAMPLE: examples/${{ matrix.model.id }}/run.py
+        run: |
+          if [[ -z "${HF_TOKEN}" ]]; then
+            echo "::notice::No HF_TOKEN in pull requests from forks; example skipped."
+            exit 0
+          fi
+          # The example's load_model() loads the model in this process, on CPU.
+          docker run --rm --user "$(id -u):$(id -g)" -e HF_TOKEN -e HOME=/tmp -w /tmp \
+            -v "${PWD}:/repo:ro" "${TEST_IMAGE}" \
+            /opt/venv/bin/python -c "
+          import runpy, sys
+          import vhmodels
+          from vhmodels.vh_checker.factory import _unwrap_model_result
+          from vhmodels.vh_ray.actor import ModelActor
+
+          class Model:
+              def __init__(self, project, model=None, **load_kwargs):
+                  self._actor = ModelActor(project, model, None, load_kwargs)
+
+              def embed(self, input, **kwargs):
+                  return _unwrap_model_result(self._actor.embed(input, **kwargs))
+
+              def predict(self, input, **kwargs):
+                  return _unwrap_model_result(self._actor.predict(input, **kwargs))
+
+              def __enter__(self):
+                  return self
+
+              def __exit__(self, *exc_info):
+                  pass
+
+          vhmodels.load_model = Model
+          runpy.run_path(sys.argv[1], run_name='__main__')
+          " "/repo/${EXAMPLE}"
+
       - name: Push
         if: env.PUSH == 'true'
         uses: docker/build-push-action@v7
