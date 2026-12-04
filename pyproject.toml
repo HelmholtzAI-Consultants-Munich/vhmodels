@@ -6,6 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "vhmodels"
 version = "0.1.0"
 description = "Virtual Human CHC Model Zoo"
+requires-python = ">=3.10"
 dependencies = ["pydantic>=2", "huggingface_hub"]
 
 [project.optional-dependencies]
@@ -30,5 +31,5 @@ vhmodels = [
 
 [tool.pytest.ini_options]
 markers = [
-    "integration: tests that require external runtimes, Apptainer images, model weights, downloads, or heavy model dependencies",
+    "integration: opt-in tests that build and run an Apptainer image",
 ]

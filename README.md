@@ -20,7 +20,7 @@ pip install -e ".[cli]"
 import vhmodels
 
 with vhmodels.load_model(project="dinobloom", model="s") as model:
-    first = model.embed(input="example_data/DinoBloom/001.bmp")
+    first = model.embed(input="examples/dinobloom/data/001.bmp")
     second = model.embed(input="other.bmp")  # reuses the loaded model
 ```
 
@@ -45,18 +45,18 @@ with vhmodels.load_model(project="dinobloom", model="s") as model:
 
 ## Examples
 
-Each script under [`examples/`](examples/) runs one model on its input from
-[`example_data/`](example_data/). Prepare the model's runtime first. Every
-script also works as `INFERENCE_SCRIPT` in the [Slurm jobs](slurm/README.md).
+Each folder under [`examples/`](examples/) runs one model: `run.py` reads its
+input from `data/` beside it. Prepare the model's runtime first. Every
+`run.py` also works as `INFERENCE_SCRIPT` in the [Slurm jobs](slurm/README.md).
 
-| Model | Script |
+| Model | Example |
 | --- | --- |
-| DinoBloom | [`examples/dinobloom.py`](examples/dinobloom.py) |
-| H-Optimus-0 | [`examples/hoptimus0.py`](examples/hoptimus0.py) |
-| Hyformer | [`examples/hyformer.py`](examples/hyformer.py) |
-| MolE | [`examples/mole.py`](examples/mole.py) |
-| Nicheformer | [`examples/nicheformer.py`](examples/nicheformer.py) |
-| ProtTrans | [`examples/prottrans.py`](examples/prottrans.py) |
+| DinoBloom | [`examples/dinobloom/`](examples/dinobloom/) |
+| H-Optimus-0 | [`examples/hoptimus0/`](examples/hoptimus0/) |
+| Hyformer | [`examples/hyformer/`](examples/hyformer/) |
+| MolE | [`examples/mole/`](examples/mole/) |
+| Nicheformer | [`examples/nicheformer/`](examples/nicheformer/) |
+| ProtTrans | [`examples/prottrans/`](examples/prottrans/) |
 | Two models on Ray | [`examples/ray/two_models.py`](examples/ray/two_models.py) |
 
 - **H-Optimus-0** is gated: accept the conditions on its

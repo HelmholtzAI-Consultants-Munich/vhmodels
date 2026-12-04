@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "model": {
     "id": "persistent-fake",
     "version": "1.0.0",
@@ -7,7 +7,5 @@
   },
   "implementation": {
     "class_path": "PersistentFake.model.PersistentFake"
-  },
-  "supported_platforms": ["linux-x86_64"],
-  "runtimes": {}
+  }
 }

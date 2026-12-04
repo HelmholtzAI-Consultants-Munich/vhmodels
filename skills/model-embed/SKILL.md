@@ -48,22 +48,22 @@ model = vhmodels.load_model(project="prottrans", model="prot_t5_xl_uniref50")
 model.embed(input=["MKVILLLLAVVAFGHALCRV", "PRTEINO"])
 
 model = vhmodels.load_model(project="mole")
-model.embed(input="example_data/MolE/examples_molecules.tsv")  # chem_name/smiles TSV
-model.predict(input="example_data/MolE/examples_molecules.tsv")  # antimicrobial activity
+model.embed(input="examples/mole/data/examples_molecules.tsv")  # chem_name/smiles TSV
+model.predict(input="examples/mole/data/examples_molecules.tsv")  # antimicrobial activity
 
 model = vhmodels.load_model(project="hoptimus0")  # gated: needs HF login
-model.embed(input="example_data/H-Optimus-0/TUM-AACHEHDV.tif")  # 224x224 H&E tile(s)
+model.embed(input="examples/hoptimus0/data/TUM-AACHEHDV.tif")  # 224x224 H&E tile(s)
 
 model = vhmodels.load_model(project="nicheformer")
 model.embed(input={
-    "technology_mean": "example_data/Nicheformer/xenium_mean_script.npy",
-    "data": "example_data/Nicheformer/preprocessed/Xenium_Preview_Human_Non_diseased_Lung_With_Add_on_FFPE_outs_sample-1000.h5ad",
+    "technology_mean": "examples/nicheformer/data/xenium_mean_script.npy",
+    "data": "examples/nicheformer/data/preprocessed/Xenium_Preview_Human_Non_diseased_Lung_With_Add_on_FFPE_outs_sample-1000.h5ad",
 }, max_cells=4)  # omit max_cells to embed all cells
 
 model = vhmodels.load_model(project="mole", image_path="/images/vhmodels-mole.sif")
 ```
 
-Returns a list from subprocess JSON `output`. Example data: repo `example_data/`.
+Returns a list from subprocess JSON `output`. Example data: `examples/<project>/data/` in the repo.
 
 ## Input types
 

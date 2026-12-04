@@ -51,7 +51,7 @@ sbatch "${HPC_SCRIPTS}/pull_image.sbatch" /abs/ray-config.json hyformer   # one 
 ## Apptainer runtime
 
 - The jobs export `VHMODELS_RUNTIME=apptainer`, `VHMODELS_IMAGE_DIR`, `VHMODELS_DATA_DIR` and `VHMODELS_OUTPUT_DIR` (plus `VHMODELS_DEVICE=cuda:0` on GPU).
-- The scripts in [`examples/`](../examples/) read these, so any of them works as `INFERENCE_SCRIPT` with `DATA_DIR` set to the repository's `example_data/`.
+- Any [`examples/<project>/run.py`](../examples/) works as `INFERENCE_SCRIPT`. It reads its input from `data/` beside it, which the job mounts with the script's folder, so it needs no `DATA_DIR`.
 
 ```bash
 CONFIG=/abs/path/apptainer-config.json

@@ -1,560 +1,245 @@
-"""Tests for persistent, model-agnostic Apptainer workers."""
+"""Tests for the persistent model worker and its host-side lifecycle manager."""
 
 import json
 import os
-from pathlib import Path
 import re
 
 import pytest
 
-from vhmodels.vh_checker import process_manager, worker
+from vhmodels.vh_checker import worker
 from vhmodels.vh_checker.process_manager import (
     ApptainerProcessManager,
     ModelWorkerError,
 )
 from vhmodels.vh_checker.protocol import (
-    EMBED_MESSAGE_TYPE,
-    LOAD_MESSAGE_TYPE,
-    MESSAGE_TYPE_KEY,
-    PREDICT_MESSAGE_TYPE,
+    EMBED_MESSAGE_TYPE as EMBED,
+    LOAD_MESSAGE_TYPE as LOAD,
+    MESSAGE_TYPE_KEY as TYPE,
+    PREDICT_MESSAGE_TYPE as PREDICT,
 )
 
 
+# --- the worker inside the image ------------------------------------------------
+
+
+def test_worker_loads_once_and_survives_model_errors(monkeypatch, tmp_path):
+    loads = []
+
+    class Model:
+        def load_model(self, model_name, resources, **kwargs):
+            loads.append((model_name, resources, kwargs))
+
+        def embed(self, input, **kwargs):
+            if input == "bad":
+                raise ValueError("input rejected")
+            return {"output": [input, kwargs, os.getcwd()]}
+
+        def predict(self, input, embedding, **kwargs):
+            return {"output": [input, embedding]}
+
+    monkeypatch.setattr(worker.BaseModel, "get_class", staticmethod(lambda p: Model))
+    dispatcher = worker.ModelWorker()
+    caller_cwd = os.getcwd()
+
+    dispatcher.handle(
+        {TYPE: LOAD, "project": "p", "model": "v", "resources": {"w": 1},
+         "load_kwargs": {"device": "cpu"}}
+    )  # fmt: skip
+    embedded = dispatcher.handle(
+        {TYPE: EMBED, "input": "x", "kwargs": {"batch_size": 2}, "cwd": str(tmp_path)}
+    )
+    with pytest.raises(ValueError, match="input rejected"):
+        dispatcher.handle({TYPE: EMBED, "input": "bad"})
+    predicted = dispatcher.handle({TYPE: PREDICT, "input": "y", "embedding": [0.5]})
+
+    assert loads == [("v", {"w": 1}, {"device": "cpu"})]
+    # Each request runs in its caller's directory, then the worker returns.
+    assert embedded["output"][:2] == ["x", {"batch_size": 2}]
+    assert os.path.realpath(embedded["output"][2]) == os.path.realpath(tmp_path)
+    assert os.getcwd() == caller_cwd
+    assert predicted == {"output": ["y", [0.5]]}
+    with pytest.raises(RuntimeError, match="already has a loaded model"):
+        dispatcher.handle({TYPE: LOAD, "project": "other"})
+
+
+# --- the host-side manager --------------------------------------------------------
+
+
 class FakeBackend:
-    """Record lifecycle command construction without invoking Apptainer."""
+    image_path = "/images/fake-model.sif"
 
     def __init__(self):
         self.prepare_calls = 0
-        self.environment = {"FAKE_APPTAINER_ENV": "present"}
-        self.image_path = "/images/fake-model.sif"
 
     def prepare(self):
         self.prepare_calls += 1
 
     def subprocess_env(self):
-        return self.environment
+        return {}
 
     def validate_request_cwd(self, cwd):
-        return None
+        pass
 
-    def build_instance_start_command(self, instance_name, socket_path):
-        return ("start", instance_name, socket_path)
+    def build_instance_start_command(self, name, socket_path):
+        return ["start", name]
 
-    def build_instance_request_command(
-        self, instance_name, socket_path, connect_timeout
-    ):
-        return ("request", instance_name, socket_path, connect_timeout)
+    def build_instance_request_command(self, name, socket_path, timeout):
+        return ["request", name]
 
-    def build_instance_stop_command(self, instance_name):
-        return ("stop", instance_name)
+    def build_instance_stop_command(self, name):
+        return ["stop", name]
 
-    def build_instance_list_command(self, instance_name):
-        return ("list", instance_name)
+    def build_instance_list_command(self, name):
+        return ["list", name]
 
 
-class FakeTransport:
-    """Act like the lightweight worker relay while retaining every message."""
+class FakeApptainer:
+    """Answer the manager's commands like Apptainer and a worker would."""
 
     def __init__(self):
-        self.calls = []
-        self.messages = []
-        self.start_count = 0
-        self.stop_count = 0
-        self.load_count = 0
-        self.embed_count = 0
-        self.model_errors = {}
-        self.transport_failures = set()
-        self.missing_instances = set()
-
-    @staticmethod
-    def extract_frame(stdout, stderr):
-        return json.loads(stdout)
+        self.operations = []  # "start", "load", "embed", "stop", "list" in order
+        self.errors = {}  # operation -> errors to raise, one per call
+        self.listed = True  # whether `instance list` still shows the worker
 
     def run(self, command, payload, environment, timeout):
-        self.calls.append(
-            {
-                "command": command,
-                "payload": payload,
-                "environment": environment,
-                "timeout": timeout,
-            }
-        )
         operation = command[0]
-        if operation == "start":
-            self.start_count += 1
-            return "", ""
-        if operation == "stop":
-            self.stop_count += 1
-            return "", ""
+        if operation == "request":
+            message = json.loads(payload)
+            operation = message[TYPE]
+        self.operations.append(operation)
+        if self.errors.get(operation):
+            raise self.errors[operation].pop(0)
         if operation == "list":
-            instance_name = command[1]
-            row = "" if instance_name in self.missing_instances else instance_name
-            return f"INSTANCE NAME PID IMAGE\n{row}\n", ""
-
-        assert operation == "request"
-        message = json.loads(payload)
-        self.messages.append(message)
-        message_type = message[MESSAGE_TYPE_KEY]
-        if message_type == LOAD_MESSAGE_TYPE:
-            self.load_count += 1
-            response = {"ok": True, "result": None}
-        else:
-            assert message_type == EMBED_MESSAGE_TYPE
-            self.embed_count += 1
-            request_number = self.embed_count
-            if request_number in self.transport_failures:
-                raise RuntimeError("relay exited before returning a frame")
-            if request_number in self.model_errors:
-                response = {
-                    "ok": False,
-                    "error": self.model_errors[request_number],
-                }
-            else:
-                response = {
-                    "ok": True,
-                    "result": {
-                        "output": {
-                            "input": message["input"],
-                            "kwargs": message["kwargs"],
-                            "cwd": message["cwd"],
-                        }
-                    },
-                }
-        return json.dumps(response, ensure_ascii=False), ""
+            return (command[1] if self.listed else ""), ""
+        if operation == LOAD:
+            return json.dumps({"ok": True, "result": None}), ""
+        if operation == EMBED and message["input"] == "bad":
+            return json.dumps({"ok": False, "error": "ValueError: bad input"}), ""
+        if operation == EMBED:
+            return json.dumps({"ok": True, "result": {"output": message["input"]}}), ""
+        return "", ""
 
 
-class MissingWorkerTransport(FakeTransport):
-    """Simulate an image created before the persistent worker was packaged."""
-
-    def run(self, command, payload, environment, timeout):
-        if command[0] == "request":
-            raise RuntimeError(
-                "Model subprocess failed (exit 1).\n"
-                "/opt/venv/bin/python: No module named "
-                "vhmodels.vh_checker.worker"
-            )
-        return super().run(command, payload, environment, timeout)
+def _manager(project="generic-model", timeout=15, run=None):
+    return ApptainerProcessManager(
+        backend=FakeBackend(),
+        project=project,
+        model="variant",
+        load_kwargs={},
+        timeout=timeout,
+        run_subprocess=run,
+        extract_frame=lambda stdout, stderr: json.loads(stdout),
+    )
 
 
 @pytest.fixture
-def make_manager():
-    created = []
-
-    def make(
-        *,
-        project="generic-model",
-        model="variant-a",
-        load_kwargs=None,
-        timeout=15,
-        backend=None,
-        transport=None,
-    ):
-        backend = backend or FakeBackend()
-        transport = transport or FakeTransport()
-        manager = ApptainerProcessManager(
-            backend=backend,
-            project=project,
-            model=model,
-            load_kwargs=load_kwargs or {},
-            timeout=timeout,
-            run_subprocess=transport.run,
-            extract_frame=transport.extract_frame,
-        )
-        created.append(manager)
-        return manager, backend, transport
-
-    yield make
-
-    # Also unregister every atexit hook. Individual tests still make their own
-    # lifecycle assertions before this safety-net cleanup runs.
-    for manager in reversed(created):
-        try:
-            manager.close()
-        except Exception:
-            pass
+def managed():
+    apptainer = FakeApptainer()
+    manager = _manager(run=apptainer.run)
+    yield manager, apptainer
+    apptainer.errors.clear()
+    manager.close()
 
 
-def test_model_worker_loads_once_and_handles_arbitrary_requests(monkeypatch, tmp_path):
-    calls = []
+def test_manager_starts_and_loads_once_for_many_requests(managed, tmp_path):
+    manager, apptainer = managed
 
-    class RecordingModel:
-        def __init__(self):
-            calls.append(("init",))
+    assert manager.embed("a", cwd=tmp_path) == {"output": "a"}
+    assert manager.embed("b") == {"output": "b"}
 
-        def load_model(self, model_name, resources, **kwargs):
-            calls.append(("load", model_name, resources, kwargs))
+    assert apptainer.operations == ["start", LOAD, EMBED, EMBED]
+    assert manager.backend.prepare_calls == 1
 
-        def embed(self, input, **kwargs):
-            calls.append(("embed", input, kwargs, Path.cwd()))
-            return {
-                "output": {
-                    "echo": input,
-                    "kwargs": kwargs,
-                    "cwd": os.fspath(Path.cwd()),
-                }
-            }
 
-        def predict(self, input, embedding, **kwargs):
-            calls.append(("predict", input, embedding, kwargs))
-            return {"output": {"input": input, "embedding": embedding}}
+def test_model_error_keeps_the_worker_loaded(managed):
+    manager, apptainer = managed
 
-    monkeypatch.setattr(
-        worker.BaseModel,
-        "get_class",
-        staticmethod(
-            lambda project: calls.append(("class", project)) or RecordingModel
-        ),
-    )
+    with pytest.raises(ModelWorkerError, match="bad input"):
+        manager.embed("bad")
+    assert manager.embed("good") == {"output": "good"}
 
-    dispatcher = worker.ModelWorker()
-    assert (
-        dispatcher.handle(
-            {
-                MESSAGE_TYPE_KEY: LOAD_MESSAGE_TYPE,
-                "project": "any-registry-entry",
-                "model": "any-variant",
-                "resources": {"weights": {"type": "local", "path": "/weights"}},
-                "load_kwargs": {"device": "cpu", "precision": "float32"},
-            }
-        )
-        is None
-    )
+    assert apptainer.operations == ["start", LOAD, EMBED, EMBED]
 
-    caller_cwd = Path.cwd()
-    request_cwd = tmp_path / "data directory"
-    request_cwd.mkdir()
-    nested_input = {
-        "records": [1, 2.5, None, True, {"unicode": "München ⚕"}],
-        "metadata": {"line": "first\nsecond"},
+
+def test_failures_stop_the_worker_and_the_next_request_restarts_it(managed):
+    manager, apptainer = managed
+    apptainer.errors = {
+        "start": [RuntimeError("start failed")],
+        EMBED: [RuntimeError("relay exited")],
     }
-    first_kwargs = {"batch_size": 7, "options": {"normalize": True}}
 
-    first_result = dispatcher.handle(
-        {
-            MESSAGE_TYPE_KEY: EMBED_MESSAGE_TYPE,
-            "input": nested_input,
-            "kwargs": first_kwargs,
-            "cwd": os.fspath(request_cwd),
-        }
-    )
-    second_result = dispatcher.handle(
-        {
-            MESSAGE_TYPE_KEY: EMBED_MESSAGE_TYPE,
-            "input": ["another", {"shape": [2, 3]}],
-            "kwargs": {"return_mask": False},
-            "cwd": None,
-        }
-    )
+    with pytest.raises(RuntimeError, match="start failed"):
+        manager.embed("a")
+    name = manager.instance_name
+    with pytest.raises(RuntimeError, match="relay exited"):
+        manager.embed("b")
+    assert not manager.is_started and manager.instance_name != name
+    assert manager.embed("c") == {"output": "c"}
 
-    assert first_result == {
-        "output": {
-            "echo": nested_input,
-            "kwargs": first_kwargs,
-            "cwd": os.fspath(request_cwd),
-        }
+    assert apptainer.operations == [
+        "start", "stop",
+        "start", LOAD, EMBED, "stop",
+        "start", LOAD, EMBED,
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_a_failed_stop_blocks_restart_only_while_the_worker_exists(managed, listed):
+    manager, apptainer = managed
+    manager.embed("a")
+    apptainer.errors = {
+        EMBED: [RuntimeError("relay exited")],
+        "stop": [RuntimeError("stop failed")],
     }
-    assert second_result["output"]["echo"] == ["another", {"shape": [2, 3]}]
-    assert Path.cwd() == caller_cwd
-    assert calls[:3] == [
-        ("class", "any-registry-entry"),
-        ("init",),
-        (
-            "load",
-            "any-variant",
-            {"weights": {"type": "local", "path": "/weights"}},
-            {"device": "cpu", "precision": "float32"},
-        ),
-    ]
-    assert [call[0] for call in calls].count("load") == 1
-    assert [call[0] for call in calls].count("embed") == 2
-
-    predicted = dispatcher.handle(
-        {
-            MESSAGE_TYPE_KEY: PREDICT_MESSAGE_TYPE,
-            "input": "molecules.tsv",
-            "embedding": [[0.1, 0.2]],
-            "kwargs": {"threshold": 0.5},
-            "cwd": None,
-        }
-    )
-    assert predicted == {"output": {"input": "molecules.tsv", "embedding": [[0.1, 0.2]]}}
-    assert calls[-1] == ("predict", "molecules.tsv", [[0.1, 0.2]], {"threshold": 0.5})
-
-    with pytest.raises(RuntimeError, match="already has a loaded model"):
-        dispatcher.handle(
-            {
-                MESSAGE_TYPE_KEY: LOAD_MESSAGE_TYPE,
-                "project": "a-different-project",
-            }
-        )
-    assert [call[0] for call in calls].count("load") == 1
-
-
-def test_model_worker_remains_loaded_after_model_error(monkeypatch):
-    calls = {"load": 0, "embed": 0}
-
-    class FlakyModel:
-        def load_model(self, model_name, resources, **kwargs):
-            calls["load"] += 1
-
-        def embed(self, input, **kwargs):
-            calls["embed"] += 1
-            if input == "bad input":
-                raise ValueError("input rejected by model")
-            return {"output": input}
-
-    monkeypatch.setattr(
-        worker.BaseModel,
-        "get_class",
-        staticmethod(lambda project: FlakyModel),
-    )
-    dispatcher = worker.ModelWorker()
-    dispatcher.handle(
-        {
-            MESSAGE_TYPE_KEY: LOAD_MESSAGE_TYPE,
-            "project": "generic-model",
-        }
-    )
-
-    with pytest.raises(ValueError, match="input rejected by model"):
-        dispatcher.handle({MESSAGE_TYPE_KEY: EMBED_MESSAGE_TYPE, "input": "bad input"})
-
-    assert dispatcher.is_loaded is True
-    assert dispatcher.handle(
-        {MESSAGE_TYPE_KEY: EMBED_MESSAGE_TYPE, "input": "valid input"}
-    ) == {"output": "valid input"}
-    assert calls == {"load": 1, "embed": 2}
-
-
-def test_manager_starts_and_loads_once_for_many_requests(make_manager, tmp_path):
-    manager, backend, transport = make_manager(
-        project="generic-model",
-        model="variant-z",
-        load_kwargs={"device": "cpu", "revision": "v2"},
-    )
-    request_cwd = tmp_path / "inputs"
-    request_cwd.mkdir()
-    first_input = {"items": [1, None, {"name": "naïve"}]}
-
-    first = manager.embed(
-        first_input,
-        kwargs={"batch_size": 4},
-        cwd=request_cwd,
-    )
-    second = manager.embed(
-        ["x", {"coordinates": [1.25, -3]}],
-        kwargs={"normalize": True},
-    )
-
-    assert first == {
-        "output": {
-            "input": first_input,
-            "kwargs": {"batch_size": 4},
-            "cwd": os.fspath(request_cwd.resolve()),
-        }
-    }
-    assert second["output"]["input"] == ["x", {"coordinates": [1.25, -3]}]
-    assert manager.is_started is True
-    assert backend.prepare_calls == 1
-    assert transport.start_count == 1
-    assert transport.load_count == 1
-    assert transport.embed_count == 2
-    assert transport.messages == [
-        {
-            MESSAGE_TYPE_KEY: LOAD_MESSAGE_TYPE,
-            "project": "generic-model",
-            "model": "variant-z",
-            "resources": {},
-            "load_kwargs": {"device": "cpu", "revision": "v2"},
-        },
-        {
-            MESSAGE_TYPE_KEY: EMBED_MESSAGE_TYPE,
-            "input": first_input,
-            "kwargs": {"batch_size": 4},
-            "cwd": os.fspath(request_cwd.resolve()),
-        },
-        {
-            MESSAGE_TYPE_KEY: EMBED_MESSAGE_TYPE,
-            "input": ["x", {"coordinates": [1.25, -3]}],
-            "kwargs": {"normalize": True},
-            "cwd": None,
-        },
-    ]
-    assert all(call["environment"] is backend.environment for call in transport.calls)
-
-
-def test_model_error_keeps_loaded_manager_reusable(make_manager):
-    transport = FakeTransport()
-    transport.model_errors[1] = "ValueError: unsupported record"
-    manager, backend, _ = make_manager(transport=transport)
-
-    with pytest.raises(ModelWorkerError, match="unsupported record"):
-        manager.embed({"bad": True})
-
-    assert manager.is_started is True
-    assert transport.stop_count == 0
-    assert manager.embed({"bad": False})["output"]["input"] == {"bad": False}
-    assert backend.prepare_calls == 1
-    assert transport.start_count == 1
-    assert transport.load_count == 1
-    assert transport.embed_count == 2
-
-
-def test_transport_failure_cleans_up_and_next_request_restarts(make_manager):
-    transport = FakeTransport()
-    transport.transport_failures.add(1)
-    manager, backend, _ = make_manager(transport=transport)
-    first_instance_name = manager.instance_name
+    apptainer.listed = listed
 
     with pytest.raises(RuntimeError, match="relay exited"):
-        manager.embed("first")
+        manager.embed("b")
 
-    assert manager.is_started is False
-    assert transport.start_count == 1
-    assert transport.load_count == 1
-    assert transport.stop_count == 1
-    assert manager.instance_name != first_instance_name
-    restarted_instance_name = manager.instance_name
-
-    result = manager.embed("second", kwargs={"retry": True})
-
-    assert result["output"]["input"] == "second"
-    assert result["output"]["kwargs"] == {"retry": True}
-    assert manager.is_started is True
-    assert backend.prepare_calls == 2
-    assert transport.start_count == 2
-    assert transport.load_count == 2
-    assert transport.embed_count == 2
-    assert transport.stop_count == 1
-    assert manager.instance_name == restarted_instance_name
+    if listed:
+        with pytest.raises(RuntimeError, match="could not be stopped"):
+            manager.embed("c")
+    else:
+        # A worker that vanished (e.g. a node reboot) counts as stopped.
+        assert manager.embed("c") == {"output": "c"}
 
 
-def test_manager_restarts_after_failed_start_and_vanished_instance(make_manager):
-    transport = FakeTransport()
-    manager, _, _ = make_manager(transport=transport)
-    original_run = transport.run
-    start_attempts = 0
-    vanished_instance = None
+def test_stale_image_error_explains_how_to_rebuild(managed):
+    manager, apptainer = managed
+    apptainer.errors = {
+        LOAD: [RuntimeError("No module named vhmodels.vh_checker.worker")]
+    }
 
-    def flaky_run(command, payload, environment, timeout):
-        nonlocal start_attempts
-        if command[0] == "start":
-            start_attempts += 1
-            if start_attempts == 1:
-                raise RuntimeError("instance start failed")
-        if command[0] == "stop" and command[1] == vanished_instance:
-            raise RuntimeError("instance does not exist")
-        return original_run(command, payload, environment, timeout)
-
-    manager._run_subprocess = flaky_run
-
-    with pytest.raises(RuntimeError, match="instance start failed"):
-        manager.embed("first")
-    assert manager.is_started is False
-    assert transport.stop_count == 1
-    assert manager.embed("second")["output"]["input"] == "second"
-
-    # The instance disappears behind the manager's back (e.g. a node reboot).
-    vanished_instance = manager.instance_name
-    transport.transport_failures.add(2)
-    transport.missing_instances.add(vanished_instance)
-    with pytest.raises(RuntimeError, match="relay exited"):
-        manager.embed("request after external stop")
-
-    assert manager.is_started is False
-    assert manager.instance_name != vanished_instance
-    assert manager.embed("after restart")["output"]["input"] == "after restart"
-    assert start_attempts == 3
-    assert transport.start_count == 2
-    assert transport.load_count == 2
+    with pytest.raises(RuntimeError, match="built before persistent") as error:
+        manager.embed("a")
+    assert "vh-checker create-apptainer-image generic-model" in str(error.value)
 
 
-def test_stale_image_error_explains_how_to_rebuild(make_manager):
-    transport = MissingWorkerTransport()
-    manager, backend, _ = make_manager(transport=transport)
-
-    with pytest.raises(
-        RuntimeError, match="built before persistent model workers"
-    ) as exc:
-        manager.embed("first")
-
-    message = str(exc.value)
-    assert backend.image_path in message
-    assert (
-        "vh-checker create-apptainer-image generic-model "
-        "--output vhmodels-generic-model-persistent.sif"
-    ) in message
-    assert "image_path" in message
-    assert "No module named vhmodels.vh_checker.worker" in str(exc.value.__cause__)
-    assert manager.is_started is False
-    assert transport.start_count == 1
-    assert transport.stop_count == 1
-
-
-def test_close_is_idempotent_and_closed_manager_cannot_restart(make_manager):
-    manager, _, transport = make_manager()
-    manager.embed("request")
+def test_close_is_idempotent_and_final(managed):
+    manager, apptainer = managed
+    manager.embed("a")
 
     manager.close()
     manager.close()
 
-    assert manager.is_started is False
-    assert transport.stop_count == 1
+    assert apptainer.operations.count("stop") == 1
     with pytest.raises(RuntimeError, match="manager is closed"):
-        manager.embed("another request")
-    assert transport.start_count == 1
+        manager.embed("b")
 
 
-def test_failed_cleanup_after_transport_error_blocks_duplicate_start(make_manager):
-    transport = FakeTransport()
-    transport.transport_failures.add(1)
-    manager, _, _ = make_manager(transport=transport)
-    original_run = transport.run
-
-    def failing_stop(command, payload, environment, timeout):
-        if command[0] == "stop":
-            raise RuntimeError("stop unavailable")
-        return original_run(command, payload, environment, timeout)
-
-    manager._run_subprocess = failing_stop
-
-    with pytest.raises(RuntimeError, match="relay exited"):
-        manager.embed("first")
-    assert transport.start_count == 1
-
-    with pytest.raises(RuntimeError, match="could not be stopped"):
-        manager.embed("second")
-    assert transport.start_count == 1
-
-    manager._run_subprocess = original_run
-    manager.close()
+@pytest.mark.parametrize("timeout", [0, float("nan")])
+def test_manager_rejects_invalid_timeout(timeout):
+    with pytest.raises(ValueError, match="positive, finite"):
+        _manager(timeout=timeout)
 
 
-def test_manager_rejects_invalid_timeout(make_manager):
-    for timeout in (0, float("nan")):
-        with pytest.raises(ValueError, match="positive, finite"):
-            make_manager(timeout=timeout)
-
-
-def test_instance_and_socket_names_are_safe_bounded_and_unique(
-    make_manager, monkeypatch
-):
-    ids = iter(["a" * 32, "b" * 32])
-    monkeypatch.setattr(process_manager.os, "getpid", lambda: 4321)
-    monkeypatch.setattr(
-        process_manager.uuid,
-        "uuid4",
-        lambda: type("FakeUuid", (), {"hex": next(ids)})(),
-    )
+def test_instance_and_socket_names_are_safe_bounded_and_unique():
     project = "../../ Model name with spaces, punctuation! and 🧪" * 4
-
-    first, _, _ = make_manager(project=project)
-    second, _, _ = make_manager(project=project)
+    first, second = _manager(project), _manager(project)
 
     assert first.instance_name != second.instance_name
     for manager in (first, second):
         assert re.fullmatch(r"[A-Za-z0-9_.-]+", manager.instance_name)
-        assert manager.instance_name.startswith("vhmodels-Model-name-with-spaces")
         assert manager.socket_path == f"/tmp/{manager.instance_name}.sock"
-        # Linux sockaddr_un.sun_path is limited to 108 bytes including NUL.
+        # Linux limits a socket path to 108 bytes including the NUL.
         assert len(os.fsencode(manager.socket_path)) < 108

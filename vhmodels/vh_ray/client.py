@@ -22,9 +22,8 @@ def _driver_paths():
 
 
 def gpu_share(project):
-    """Return the model's GPU share, ``runtimes.ray.num_gpus`` (default 1)."""
-    ray_runtime = _get_registry().get_model(project).runtimes.ray
-    return ray_runtime.num_gpus if ray_runtime else 1
+    """Return the model's GPU share, ``ray.num_gpus`` (default 1)."""
+    return _get_registry().get_model(project).ray.num_gpus
 
 
 def _actor_options(project, load_kwargs, ray_options=None, image_path=None):
