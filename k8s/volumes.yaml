@@ -1,0 +1,68 @@
+# Cache volume per model, at /cache in its worker pod: the model's downloaded
+# sources (weights, code). It outlives the Ray cluster; run.sh never deletes it.
+# The names come from the earlier StatefulSet workers, whose downloads they hold.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cache-vhmodels-mole-0
+  labels:
+    app.kubernetes.io/part-of: vhmodels-inference
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ssd
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cache-vhmodels-dinobloom-0
+  labels:
+    app.kubernetes.io/part-of: vhmodels-inference
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ssd
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cache-vhmodels-hoptimus0-0
+  labels:
+    app.kubernetes.io/part-of: vhmodels-inference
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ssd
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cache-vhmodels-hyformer-0
+  labels:
+    app.kubernetes.io/part-of: vhmodels-inference
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ssd
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cache-vhmodels-nicheformer-0
+  labels:
+    app.kubernetes.io/part-of: vhmodels-inference
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ssd
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cache-vhmodels-prottrans-0
+  labels:
+    app.kubernetes.io/part-of: vhmodels-inference
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ssd
+  resources: {requests: {storage: 20Gi}}

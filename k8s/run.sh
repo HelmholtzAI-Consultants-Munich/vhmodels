@@ -7,7 +7,9 @@ set -euo pipefail
 NS=${NS:-chc}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
-RAY_VERSION=2.59.0
+CLUSTER=$HERE/raycluster.yaml
+# The cluster's Ray version, which the local Ray CLI must have.
+RAY_VERSION=$(sed -n 's/^ *rayVersion: *"\([^"]*\)".*/\1/p' "$CLUSTER")
 RAY=${RAY:-$ROOT/.venv/bin/ray}
 STAGE=$(mktemp -d)
 PIDS=()
@@ -80,7 +82,7 @@ EOF
             ;;
         prottrans)
             # examples/prottrans/run.py uses prot_t5_xxl_bfd, which does not fit the
-            # pod (models/prottrans.yaml): the same call with Serve's variant.
+            # worker (raycluster.yaml): the same call with Serve's variant.
             read -r -d '' SCRIPT <<'EOF' || true
 import vhmodels
 
@@ -131,11 +133,12 @@ apply_manifests() {
     kubectl -n "$NS" apply "${args[@]}"
 }
 
-# check_secrets MANIFEST: the Secrets a worker reads must exist, or its pod
-# never starts.
+# check_secrets MANIFEST: the Secrets its pods read must exist, or they never
+# start.
 check_secrets() {
     local secret
-    for secret in $(sed -n 's/.*secretKeyRef: *{name: *\([^,} ]*\).*/\1/p' "$1"); do
+    for secret in $(sed -n -e 's/.*secretKeyRef: *{name: *\([^,} ]*\).*/\1/p' \
+        -e 's/^ *secretName: *\([^ ]*\).*/\1/p' "$1"); do
         if ! kubectl -n "$NS" get secret "$secret" >/dev/null 2>&1; then
             echo "$(basename "$1") reads the Secret $secret, which does not exist in $NS; see k8s/README.md (Setup)" >&2
             return 1
@@ -157,26 +160,11 @@ port_forward() {
     return 1
 }
 
-# wait_for_node_label DASHBOARD KEY=VALUE: waits until an alive Ray node has the
-# label, so that a job does not wait forever on an actor whose node never joined.
-wait_for_node_label() {
-    for _ in $(seq 60); do
-        if "$RAY" list nodes --address "$1" --filter state=ALIVE --format json 2>/dev/null \
-            | python3 -c 'import json, sys
-key, value = sys.argv[1].split("=", 1)
-sys.exit(not any(node["labels"].get(key) == value for node in json.load(sys.stdin)))' "$2"; then
-            return 0
-        fi
-        sleep 5
-    done
-    echo "no alive Ray node with label $2 after 5 min; check the worker's logs" >&2
-    return 1
-}
-
 # wait_for_app DASHBOARD APP: waits until the Serve app is RUNNING, or failed.
+# Its replica runs on the model's worker, so this also waits for the worker.
 wait_for_app() {
     local status=NONE
-    for _ in $(seq 120); do
+    for _ in $(seq 240); do
         status=$(curl -fsS -H "Authorization: Bearer $RAY_AUTH_TOKEN" \
             "$1/api/serve/applications/" 2>/dev/null | python3 -c 'import json, sys
 app = json.load(sys.stdin)["applications"].get(sys.argv[1], {})
@@ -204,14 +192,11 @@ test_model() {
     done
     [[ -z $SCRIPT ]] || printf '%s\n' "$SCRIPT" >"$dir/job.py" || return 1
 
-    echo "--- $model: waiting for its pod and its Ray node"
-    kubectl -n "$NS" rollout status "statefulset/vhmodels-$model" --timeout=15m || return 1
-    wait_for_node_label "$DASHBOARD" "vhmodels/project=$model" || return 1
-
-    echo "--- $model: Ray Serve, waiting for the app (its first start downloads the sources)"
+    echo "--- $model: Ray Serve, waiting for the app (a first start pulls the image and downloads the sources)"
     wait_for_app "$DASHBOARD" "$model" || return 1
-    if [[ -z $SERVE ]]; then
-        # Only now: kubectl port-forward exits if the port is closed on first use.
+    if [[ -z $SERVE ]] || ! nc -z localhost "${SERVE##*:}" 2>/dev/null; then
+        # Only now: kubectl port-forward exits if the port is closed on first use,
+        # and after an upload the app rejected, so the next model reopens it.
         port_forward svc/vhmodels-head 8000 || return 1
         SERVE=http://localhost:$LOCAL_PORT
     fi
@@ -251,39 +236,41 @@ trap cleanup EXIT
 
 check_ray
 
+# Each worker group in raycluster.yaml is a model.
+WORKER_GROUPS=($(sed -n 's/^ *- groupName: *\([^ ]*\).*/\1/p' "$CLUSTER"))
 MODELS=("$@")
 if [[ ${#MODELS[@]} -eq 0 ]]; then
-    for f in "$HERE"/models/*.yaml; do
-        MODELS+=("$(basename "$f" .yaml)")
-    done
+    MODELS=("${WORKER_GROUPS[@]}")
 fi
-MANIFESTS=("$HERE/serve.yaml" "$HERE/head.yaml")
 for model in "${MODELS[@]}"; do
-    manifest=$HERE/models/$model.yaml
-    if [[ ! -f $manifest ]]; then
-        echo "no worker for '$model': k8s/models/$model.yaml does not exist" >&2
+    if [[ " ${WORKER_GROUPS[*]} " != *" $model "* ]]; then
+        echo "no worker for '$model': raycluster.yaml has no worker group $model" >&2
         exit 1
     fi
     test_spec "$model"
-    check_secrets "$manifest"
-    MANIFESTS+=("$manifest")
 done
-check_secrets "$HERE/head.yaml"
+check_secrets "$CLUSTER"
 
 # The Ray CLI and the dashboard API calls below send the cluster's Ray token.
 export RAY_AUTH_MODE=token
-RAY_AUTH_TOKEN=$(kubectl -n "$NS" get secret vhmodels-ray-token -o jsonpath='{.data.RAY_AUTH_TOKEN}' | base64 -d)
+RAY_AUTH_TOKEN=$(kubectl -n "$NS" get secret vhmodels-ray-token -o jsonpath='{.data.auth_token}' | base64 -d)
+if [[ -z $RAY_AUTH_TOKEN ]]; then
+    echo "the Secret vhmodels-ray-token has no key auth_token, which the cluster reads; see k8s/README.md (Setup)" >&2
+    exit 1
+fi
 export RAY_AUTH_TOKEN
 
-echo "--- applying manifests for ${MODELS[*]} (a node without a model's image pulls it first, ~5 min)"
+echo "--- applying manifests: the head and every model's worker (a node without a model's image pulls it first, ~5 min)"
 APPLIED=1
-apply_manifests "${MANIFESTS[@]}"
-kubectl -n "$NS" rollout status deploy/vhmodels-head --timeout=15m
+# The cache volumes outlive the cluster: cleanup leaves them.
+kubectl -n "$NS" apply -f "$HERE/volumes.yaml"
+apply_manifests "$HERE/serve.yaml" "$CLUSTER"
+kubectl -n "$NS" wait raycluster/vhmodels --for=condition=HeadPodReady --timeout=15m
 
 # A head that was already running has the Serve config it started with.
 echo "--- deploying serve.yaml"
 kubectl -n "$NS" get configmap vhmodels-serve -o jsonpath='{.data.serve\.yaml}' \
-    | kubectl -n "$NS" exec -i deploy/vhmodels-head -- \
+    | kubectl -n "$NS" exec -i svc/vhmodels-head -c ray-head -- \
         bash -c 'cat >/tmp/serve.yaml && serve deploy /tmp/serve.yaml'
 
 echo "--- port-forwarding"
@@ -293,7 +280,8 @@ DASHBOARD=http://localhost:$LOCAL_PORT
 FAILED=()
 for model in "${MODELS[@]}"; do
     test_model "$model" || {
-        echo "--- $model: FAILED" >&2
+        echo "--- $model: FAILED; its worker pod:" >&2
+        kubectl -n "$NS" get pods -l "vhmodels/project=$model" >&2 || true
         FAILED+=("$model")
     }
 done

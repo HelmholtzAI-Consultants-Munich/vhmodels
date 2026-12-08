@@ -1,0 +1,299 @@
+# Ray cluster of the k8s service, run by KubeRay: the Ray head, and per model a
+# worker group started from the model's image. Usage: k8s/README.md.
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: vhmodels
+  labels:
+    app.kubernetes.io/part-of: vhmodels-inference
+spec:
+  # The images' Ray version; KubeRay's health checks and token auth depend on it,
+  # and run.sh checks the local Ray CLI against it.
+  rayVersion: "2.59.0"
+  # Ray's ports need the Ray token, the Secret's key auth_token; Serve's routes do not.
+  authOptions:
+    mode: token
+    secretName: vhmodels-ray-token
+  # A changed spec recreates every pod, so two heads never split the workers.
+  upgradeStrategy:
+    type: Recreate
+
+  # Ray head: dashboard, Jobs API, Serve controller and proxy; runs no model.
+  headGroupSpec:
+    # Tells vhmodels that each model runs on its image's worker pods.
+    labels:
+      vhmodels/image-nodes: "true"
+    rayStartParams:
+      num-cpus: "0"
+      num-gpus: "0"
+      object-store-memory: "536870912"
+    # The name that ingress.yaml and kubectl port-forward use.
+    headService:
+      metadata:
+        name: vhmodels-head
+        labels:
+          app.kubernetes.io/part-of: vhmodels-inference
+    template:
+      metadata:
+        labels:
+          app.kubernetes.io/part-of: vhmodels-inference
+      spec:
+        securityContext: &pod-security
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 100
+          # Makes the cache volumes writable.
+          fsGroup: 100
+          seccompProfile:
+            type: RuntimeDefault
+        containers:
+          - name: ray-head
+            image: ghcr.io/helmholtzai-consultants-munich/vhmodels-head:ray
+            imagePullPolicy: Always
+            # Job drivers and Serve inherit it.
+            env:
+              - {name: VHMODELS_RUNTIME, value: ray}
+            # Deploys serve.yaml on every start, retrying until the dashboard is up.
+            lifecycle:
+              postStart:
+                exec:
+                  command:
+                    - bash
+                    - -c
+                    - |
+                      for _ in $(seq 60); do
+                        serve deploy /etc/vhmodels/serve.yaml && exit 0
+                        sleep 5
+                      done
+                      exit 1
+            ports:
+              - {name: gcs-server, containerPort: 6379}
+              - {name: dashboard, containerPort: 8265}
+              - {name: client, containerPort: 10001}
+              - {name: serve, containerPort: 8000}
+            resources:
+              requests: {cpu: "1", memory: 4Gi}
+              limits: {cpu: "2", memory: 4Gi}
+            securityContext: &container-security
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop: [ALL]
+            volumeMounts:
+              - {name: dshm, mountPath: /dev/shm}
+              - {name: serve-config, mountPath: /etc/vhmodels, readOnly: true}
+        volumes:
+          # The Ray object store, in RAM.
+          - &dshm {name: dshm, emptyDir: {medium: Memory, sizeLimit: 768Mi}}
+          - name: serve-config
+            configMap: {name: vhmodels-serve}
+
+  # One worker per model. Its label places the model's Serve replica and Ray job
+  # actors; KubeRay gives Ray the container's CPU and GPU limits. The model's
+  # downloads go to its cache volume (volumes.yaml).
+  workerGroupSpecs:
+    - groupName: mole
+      minReplicas: 1
+      maxReplicas: 1
+      labels:
+        vhmodels/project: mole
+      rayStartParams: &worker-params
+        object-store-memory: "536870912"
+      template:
+        metadata: &worker-metadata
+          labels:
+            app.kubernetes.io/part-of: vhmodels-inference
+        spec:
+          securityContext: *pod-security
+          containers:
+            - name: ray-worker
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-mole:ray
+              imagePullPolicy: Always
+              env:
+                - {name: HF_HOME, value: /cache/huggingface}
+                # Ray would otherwise give each actor one thread.
+                - {name: OMP_NUM_THREADS, value: "2"}
+              resources:
+                requests: {cpu: "2", memory: 6Gi}
+                limits: {cpu: "2", memory: 6Gi}
+              securityContext: *container-security
+              volumeMounts: &worker-mounts
+                - {name: dshm, mountPath: /dev/shm}
+                - {name: cache, mountPath: /cache}
+          volumes:
+            - *dshm
+            - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-mole-0}}
+
+    - groupName: dinobloom
+      minReplicas: 1
+      maxReplicas: 1
+      labels:
+        vhmodels/project: dinobloom
+      rayStartParams: *worker-params
+      template:
+        metadata: *worker-metadata
+        spec:
+          securityContext: *pod-security
+          # Caches the DINOv2 code on the volume once, so torch.hub skips GitHub's
+          # rate-limited API check.
+          initContainers:
+            - name: dinov2-code
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-dinobloom:ray
+              imagePullPolicy: Always
+              command:
+                - python
+                - -c
+                - |
+                  import io, os, shutil, tempfile, urllib.request, zipfile
+                  hub = os.path.join(os.environ["TORCH_HOME"], "hub")
+                  target = os.path.join(hub, "facebookresearch_dinov2_main")
+                  if os.path.isdir(target):
+                      print("DINOv2 code already in", target)
+                  else:
+                      os.makedirs(hub, exist_ok=True)
+                      url = "https://github.com/facebookresearch/dinov2/archive/refs/heads/main.zip"
+                      with urllib.request.urlopen(url, timeout=300) as response:
+                          archive = zipfile.ZipFile(io.BytesIO(response.read()))
+                      staging = tempfile.mkdtemp(dir=hub)
+                      archive.extractall(staging)
+                      top = archive.namelist()[0].split("/")[0]
+                      os.rename(os.path.join(staging, top), target)
+                      shutil.rmtree(staging)
+                      print("DINOv2 code saved to", target)
+              env:
+                - {name: TORCH_HOME, value: /cache/torch}
+              resources:
+                requests: {cpu: "1", memory: 1Gi}
+                limits: {cpu: "1", memory: 1Gi}
+              securityContext: *container-security
+              volumeMounts:
+                - {name: cache, mountPath: /cache}
+          containers:
+            - name: ray-worker
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-dinobloom:ray
+              imagePullPolicy: Always
+              env:
+                - {name: HF_HOME, value: /cache/huggingface}
+                - {name: TORCH_HOME, value: /cache/torch}
+                - {name: OMP_NUM_THREADS, value: "2"}
+              resources:
+                requests: {cpu: "2", memory: 6Gi}
+                limits: {cpu: "2", memory: 6Gi}
+              securityContext: *container-security
+              volumeMounts: *worker-mounts
+          volumes:
+            - *dshm
+            - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-dinobloom-0}}
+
+    - groupName: hoptimus0
+      minReplicas: 1
+      maxReplicas: 1
+      labels:
+        vhmodels/project: hoptimus0
+      rayStartParams: *worker-params
+      template:
+        metadata: *worker-metadata
+        spec:
+          securityContext: *pod-security
+          # The GPU node takes only pods that tolerate its taint.
+          tolerations:
+            - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+          containers:
+            - name: ray-worker
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-hoptimus0:ray
+              imagePullPolicy: Always
+              env:
+                - {name: HF_HOME, value: /cache/huggingface}
+                - {name: OMP_NUM_THREADS, value: "2"}
+                # The gated model's Hugging Face token.
+                - name: HF_TOKEN
+                  valueFrom:
+                    secretKeyRef: {name: vhmodels-hf-token, key: HF_TOKEN}
+              resources:
+                requests: {cpu: "2", memory: 16Gi, nvidia.com/gpu: 1}
+                limits: {cpu: "2", memory: 16Gi, nvidia.com/gpu: 1}
+              securityContext: *container-security
+              volumeMounts: *worker-mounts
+          volumes:
+            - *dshm
+            - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-hoptimus0-0}}
+
+    - groupName: hyformer
+      minReplicas: 1
+      maxReplicas: 1
+      labels:
+        vhmodels/project: hyformer
+      rayStartParams: *worker-params
+      template:
+        metadata: *worker-metadata
+        spec:
+          securityContext: *pod-security
+          containers:
+            - name: ray-worker
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-hyformer:ray
+              imagePullPolicy: Always
+              env:
+                - {name: HF_HOME, value: /cache/huggingface}
+                - {name: OMP_NUM_THREADS, value: "2"}
+              resources:
+                requests: {cpu: "2", memory: 4Gi}
+                limits: {cpu: "2", memory: 4Gi}
+              securityContext: *container-security
+              volumeMounts: *worker-mounts
+          volumes:
+            - *dshm
+            - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-hyformer-0}}
+
+    - groupName: nicheformer
+      minReplicas: 1
+      maxReplicas: 1
+      labels:
+        vhmodels/project: nicheformer
+      rayStartParams: *worker-params
+      template:
+        metadata: *worker-metadata
+        spec:
+          securityContext: *pod-security
+          containers:
+            - name: ray-worker
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-nicheformer:ray
+              imagePullPolicy: Always
+              env:
+                - {name: HF_HOME, value: /cache/huggingface}
+                - {name: OMP_NUM_THREADS, value: "2"}
+              resources:
+                requests: {cpu: "2", memory: 4Gi}
+                limits: {cpu: "2", memory: 4Gi}
+              securityContext: *container-security
+              volumeMounts: *worker-mounts
+          volumes:
+            - *dshm
+            - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-nicheformer-0}}
+
+    # Fits every variant except T5, whose checkpoints are too large.
+    - groupName: prottrans
+      minReplicas: 1
+      maxReplicas: 1
+      labels:
+        vhmodels/project: prottrans
+      rayStartParams: *worker-params
+      template:
+        metadata: *worker-metadata
+        spec:
+          securityContext: *pod-security
+          containers:
+            - name: ray-worker
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-prottrans:ray
+              imagePullPolicy: Always
+              env:
+                - {name: HF_HOME, value: /cache/huggingface}
+                - {name: OMP_NUM_THREADS, value: "2"}
+                # Stops transformers from asking the Hub to convert .bin checkpoints.
+                - {name: DISABLE_SAFETENSORS_CONVERSION, value: "true"}
+              resources:
+                requests: {cpu: "2", memory: 8Gi}
+                limits: {cpu: "2", memory: 8Gi}
+              securityContext: *container-security
+              volumeMounts: *worker-mounts
+          volumes:
+            - *dshm
+            - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-prottrans-0}}

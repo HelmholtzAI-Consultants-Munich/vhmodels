@@ -1,9 +1,10 @@
 # vhmodels on Kubernetes (experimental)
 
-Runs the [Ray runtime](../docs/ray.md) on Kubernetes, in namespace `chc`: a
-Ray head pod and, per model, a Ray worker pod started from the model's
-[image](../README.md#runtimes). Scripts and Serve configs are the same as on
-Slurm.
+Runs the [Ray runtime](../docs/ray.md) on Kubernetes, in namespace `chc`, as a
+[KubeRay](https://docs.ray.io/en/latest/cluster/kubernetes/index.html) Ray
+cluster: a Ray head pod and, per model, a Ray worker pod started from the
+model's [image](../README.md#runtimes). Scripts and Serve configs are the same
+as on Slurm.
 
 The dashboard and Ray Jobs need the cluster's [Ray token](#setup-once) and are
 reached only through `kubectl port-forward`. Serve has no authentication; it is
@@ -12,11 +13,11 @@ shared ingress ([ingress.yaml](#open-serve-to-campus-and-vpn)).
 
 ```text
 k8s/
-├── head.yaml     Ray head: dashboard, Ray Jobs, Ray Serve
-├── models/       Ray worker per model: <model id>.yaml
-├── serve.yaml    Serve config, one app per model, deployed by the head on every start
-├── ingress.yaml  Serve for clients on campus or VPN, without kubectl
-└── run.sh        end-to-end test
+├── raycluster.yaml  Ray cluster: the head (dashboard, Ray Jobs, Ray Serve) and a worker per model
+├── volumes.yaml     cache volume per model, for its downloads; kept when the cluster is deleted
+├── serve.yaml       Serve config, one app per model, deployed by the head on every start
+├── ingress.yaml     Serve for clients on campus or VPN, without kubectl
+└── run.sh           end-to-end test
 ```
 
 ## Models
@@ -32,7 +33,7 @@ k8s/
 
 - **GPU.** H-Optimus-0 runs on the namespace's GPU; its app and one Ray job share it. The other models run on CPU.
 - **Memory** fits the app plus one Ray job of a model of similar size. DinoBloom `g` and the ProtTrans T5 variants need more; see [Add a model](#add-a-model).
-- **All six** together with the head take 13 CPUs, 48Gi of memory and the GPU. Start only the workers you need; apps without a worker wait in `DEPLOYING`.
+- **All six** start with the cluster; together with the head they take 13 CPUs, 48Gi of memory and the GPU.
 - **H-Optimus-0** is gated; its worker reads a Hugging Face token from a Secret ([Setup](#setup-once)).
 
 ## Setup (once)
@@ -53,17 +54,17 @@ start. They already exist; there is nothing to set up.
 
 | Secret | Holds | Read by |
 | --- | --- | --- |
-| `vhmodels-ray-token` | The Ray token | The head and every worker; your `ray` commands and the dashboard ([How to use](#how-to-use)) |
+| `vhmodels-ray-token` | The Ray token, key `auth_token` | The head and every worker; your `ray` commands and the dashboard ([How to use](#how-to-use)) |
 | `vhmodels-hf-token` | A Hugging Face read token with access to H-Optimus-0 | The H-Optimus-0 worker |
 
 ## How to use
 
-**Run the test** from the repo root. [run.sh](run.sh) starts the head, the
-workers and the Serve config. Then, per model, it sends an example input to
-its app and runs an example as a Ray job. Afterwards it deletes what
-it started; `KEEP=1` leaves it running. Without arguments it tests every
-model; pass model ids to test only those. The first start takes several
-minutes (image pulls and model downloads).
+**Run the test** from the repo root. [run.sh](run.sh) starts the Ray cluster
+and the Serve config. Then, per model, it sends an example input to its app
+and runs an example as a Ray job. Afterwards it deletes what it started;
+`KEEP=1` leaves it running. Without arguments it tests every model; pass model
+ids to test only those (every worker starts either way). The first start takes
+several minutes (image pulls and model downloads).
 
 ```bash
 k8s/run.sh
@@ -71,11 +72,10 @@ k8s/run.sh mole hyformer
 KEEP=1 k8s/run.sh
 ```
 
-**Start the service** without the test, with all workers or only some:
+**Start the service** without the test:
 
 ```bash
-kubectl -n chc apply -f k8s/serve.yaml -f k8s/head.yaml -f k8s/models/
-kubectl -n chc apply -f k8s/serve.yaml -f k8s/head.yaml -f k8s/models/mole.yaml
+kubectl -n chc apply -f k8s/volumes.yaml -f k8s/serve.yaml -f k8s/raycluster.yaml
 ```
 
 **Use a running service.** Open the tunnels in one terminal and leave it open:
@@ -96,7 +96,7 @@ terminal first:
 
 ```bash
 export RAY_AUTH_MODE=token
-export RAY_AUTH_TOKEN=$(kubectl -n chc get secret vhmodels-ray-token -o jsonpath='{.data.RAY_AUTH_TOKEN}' | base64 -d)
+export RAY_AUTH_TOKEN=$(kubectl -n chc get secret vhmodels-ray-token -o jsonpath='{.data.auth_token}' | base64 -d)
 .venv/bin/ray job submit --address http://localhost:8265 --working-dir <dir> -- python <script>.py
 ```
 
@@ -108,14 +108,19 @@ the change, then deploy it:
 
 ```bash
 kubectl -n chc apply -f k8s/serve.yaml
-kubectl -n chc exec deploy/vhmodels-head -- serve deploy /etc/vhmodels/serve.yaml
+kubectl -n chc exec svc/vhmodels-head -c ray-head -- serve deploy /etc/vhmodels/serve.yaml
 ```
 
-**Watch the pods.** Worker pods are named `vhmodels-<model id>-0`:
+**Change the cluster** (images, resources, workers): apply `raycluster.yaml`
+again. Every pod restarts: running Ray jobs end, and the apps come back by
+themselves.
+
+**Watch the cluster.** Worker pods carry the label `vhmodels/project=<model id>`:
 
 ```bash
+kubectl -n chc get raycluster vhmodels
 kubectl -n chc get pods -w
-kubectl -n chc logs -f vhmodels-mole-0
+kubectl -n chc logs -f -l vhmodels/project=mole
 ```
 
 **Stop everything.** The second command also deletes the models' downloaded
@@ -123,8 +128,8 @@ files; `kubectl -n chc delete pvc cache-vhmodels-<model id>-0` deletes one
 model's:
 
 ```bash
-kubectl -n chc delete -f k8s/ingress.yaml -f k8s/serve.yaml -f k8s/head.yaml -f k8s/models/
-kubectl -n chc delete pvc -l app.kubernetes.io/part-of=vhmodels-inference
+kubectl -n chc delete -f k8s/ingress.yaml -f k8s/serve.yaml -f k8s/raycluster.yaml
+kubectl -n chc delete -f k8s/volumes.yaml
 ```
 
 ## Open Serve to campus and VPN
@@ -148,10 +153,12 @@ curl -k -F input=@examples/mole/data/examples_molecules.tsv https://<ingress add
 
 ## Add a model
 
-Copy a file in `models/` to `models/<model id>.yaml` with the model's image,
-name, label (`vhmodels/project=<model id>`), resources and volume size. Then add
-its app to `serve.yaml` and its test to `test_spec` in `run.sh`.
+Copy a worker group in `raycluster.yaml` and set the model's id as `groupName`
+and in its label (`vhmodels/project=<model id>`), its image, resources and
+cache volume. Then add the volume to `volumes.yaml`, the app to `serve.yaml`
+and its test to `test_spec` in `run.sh`.
 
 - **More memory** for bigger variants: raise `requests` and `limits` together.
-- **GPU workers** request `nvidia.com/gpu: 1`, tolerate the GPU nodes' taint and start Ray with `--num-gpus=1`, like `models/hoptimus0.yaml`. Their Serve app sets `device: cuda:0`; the model's GPU share in `model.json` (`ray.num_gpus`, 0.5 for H-Optimus-0) leaves the rest of the GPU to Ray jobs.
-- **Gated models** read `HF_TOKEN` from a Secret, like `models/hoptimus0.yaml`.
+- **CPUs and GPUs** for Ray come from the container's `limits`.
+- **GPU workers** request `nvidia.com/gpu: 1` and tolerate the GPU nodes' taint, like the `hoptimus0` group. Their Serve app sets `device: cuda:0`; the model's GPU share in `model.json` (`ray.num_gpus`, 0.5 for H-Optimus-0) leaves the rest of the GPU to Ray jobs.
+- **Gated models** read `HF_TOKEN` from a Secret, like the `hoptimus0` group.

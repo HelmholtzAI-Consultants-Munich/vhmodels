@@ -30,6 +30,7 @@ ENV UV_PYTHON_INSTALL_DIR=/opt/python \
     UV_HTTP_RETRIES=10
 
 COPY vhmodels/models/${MODEL_DIR}/requirements*.txt /opt/requirements/
+# fastapi 0.165.1 fails every Ray Serve request with opentelemetry-api 1.46.0.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv python install --managed-python "cpython-${PYTHON_VERSION}-linux-x86_64-gnu" \
     && uv venv --managed-python --python "cpython-${PYTHON_VERSION}-linux-x86_64-gnu" /opt/venv \
@@ -37,7 +38,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         ${TORCH_BACKEND:+--torch-backend "$TORCH_BACKEND"} \
         ${EXCLUDE_FILE:+--excludes "/opt/requirements/$EXCLUDE_FILE"} \
         ${REQUIREMENTS_FILE:+--requirements "/opt/requirements/$REQUIREMENTS_FILE"} \
-        "ray[serve]==$RAY_VERSION" python-multipart
+        "ray[serve]==$RAY_VERSION" "fastapi>=0.165.2" python-multipart
 
 # vhmodels source
 COPY vhmodels /opt/vhmodels-src/vhmodels
