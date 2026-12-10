@@ -161,10 +161,10 @@ port_forward() {
 }
 
 # wait_for_app DASHBOARD APP: waits until the Serve app is RUNNING, or failed.
-# Its replica runs on the model's worker, so this also waits for the worker.
+# An idle app is RUNNING without a replica; the first request starts one.
 wait_for_app() {
     local status=NONE
-    for _ in $(seq 240); do
+    for _ in $(seq 120); do
         status=$(curl -fsS -H "Authorization: Bearer $RAY_AUTH_TOKEN" \
             "$1/api/serve/applications/" 2>/dev/null | python3 -c 'import json, sys
 app = json.load(sys.stdin)["applications"].get(sys.argv[1], {})
@@ -192,7 +192,7 @@ test_model() {
     done
     [[ -z $SCRIPT ]] || printf '%s\n' "$SCRIPT" >"$dir/job.py" || return 1
 
-    echo "--- $model: Ray Serve, waiting for the app (a first start pulls the image and downloads the sources)"
+    echo "--- $model: Ray Serve, waiting for the app"
     wait_for_app "$DASHBOARD" "$model" || return 1
     if [[ -z $SERVE ]] || ! nc -z localhost "${SERVE##*:}" 2>/dev/null; then
         # Only now: kubectl port-forward exits if the port is closed on first use,
@@ -200,8 +200,10 @@ test_model() {
         port_forward svc/vhmodels-head 8000 || return 1
         SERVE=http://localhost:$LOCAL_PORT
     fi
-    echo "--- $model: Ray Serve, POST $ROUTE"
-    if ! curl -sS --fail-with-body --max-time 600 -o "$STAGE/$model.json" \
+    # The request waits for the model's worker if it is idle: a node without the
+    # image pulls it first (~5 min), and a first start downloads the sources.
+    echo "--- $model: Ray Serve, POST $ROUTE (starts the model's worker if it is idle)"
+    if ! curl -sS --fail-with-body --max-time 1200 -o "$STAGE/$model.json" \
         "${REQUEST[@]}" "$SERVE$ROUTE"; then
         cat "$STAGE/$model.json" >&2 2>/dev/null
         echo >&2
@@ -260,12 +262,22 @@ if [[ -z $RAY_AUTH_TOKEN ]]; then
 fi
 export RAY_AUTH_TOKEN
 
-echo "--- applying manifests: the head and every model's worker (a node without a model's image pulls it first, ~5 min)"
+echo "--- applying manifests: the head; the autoscaler starts a model's worker when it is used"
 APPLIED=1
 # The cache volumes outlive the cluster: cleanup leaves them.
 kubectl -n "$NS" apply -f "$HERE/volumes.yaml"
-apply_manifests "$HERE/serve.yaml" "$CLUSTER"
-kubectl -n "$NS" wait raycluster/vhmodels --for=condition=HeadPodReady --timeout=15m
+apply_manifests "$HERE/serve.yaml"
+# A running cluster is left as it is: applying the file again would reset the
+# worker counts its autoscaler set.
+if kubectl -n "$NS" get raycluster vhmodels >/dev/null 2>&1; then
+    echo "--- the Ray cluster is already running; raycluster.yaml is not applied again"
+else
+    apply_manifests "$CLUSTER"
+fi
+# Not --for=condition=HeadPodReady: that also waits for status.observedGeneration,
+# which KubeRay leaves behind after a spec change that does not change the status.
+kubectl -n "$NS" wait raycluster/vhmodels --timeout=15m \
+    --for=jsonpath='{.status.conditions[?(@.type=="HeadPodReady")].status}'=True
 
 # A head that was already running has the Serve config it started with.
 echo "--- deploying serve.yaml"

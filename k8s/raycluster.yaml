@@ -1,5 +1,7 @@
 # Ray cluster of the k8s service, run by KubeRay: the Ray head, and per model a
-# worker group started from the model's image. Usage: k8s/README.md.
+# worker group started from the model's image, whose worker Ray's autoscaler
+# starts only while the model is in use. Usage: k8s/README.md.
+# Images: CI's sha-<commit> tags, set by pin-images.sh; a node pulls each only once.
 apiVersion: ray.io/v1
 kind: RayCluster
 metadata:
@@ -46,10 +48,12 @@ spec:
           fsGroup: 100
           seccompProfile:
             type: RuntimeDefault
+        # Only the autoscaler container gets a Kubernetes token (autoscalerOptions),
+        # not the Ray container, where Ray jobs run.
+        automountServiceAccountToken: false
         containers:
           - name: ray-head
-            image: ghcr.io/helmholtzai-consultants-munich/vhmodels-head:ray
-            imagePullPolicy: Always
+            image: ghcr.io/helmholtzai-consultants-munich/vhmodels-head:sha-f42bcfa
             # Job drivers and Serve inherit it.
             env:
               - {name: VHMODELS_RUNTIME, value: ray}
@@ -86,13 +90,37 @@ spec:
           - &dshm {name: dshm, emptyDir: {medium: Memory, sizeLimit: 768Mi}}
           - name: serve-config
             configMap: {name: vhmodels-serve}
+          # The autoscaler's token, valid for an hour and renewed by Kubernetes,
+          # and the CA certificate that verifies the Kubernetes API.
+          - name: autoscaler-token
+            projected:
+              sources:
+                - serviceAccountToken: {path: token, expirationSeconds: 3600}
+                - configMap:
+                    name: kube-root-ca.crt
+                    items: [{key: ca.crt, path: ca.crt}]
 
-  # One worker per model. Its label places the model's Serve replica and Ray job
-  # actors; KubeRay gives Ray the container's CPU and GPU limits. The model's
-  # downloads go to its cache volume (volumes.yaml).
+  # Ray's autoscaler, a second container in the head pod: it starts a model's
+  # worker when the model's Serve replica or a Ray job needs it, and stops it
+  # after a minute without work. KubeRay creates its ServiceAccount, Role and
+  # RoleBinding vhmodels, and deletes them with the cluster.
+  enableInTreeAutoscaling: true
+  autoscalerOptions:
+    # v2 matches work to workers by Ray label selectors, as vhmodels places it.
+    version: v2
+    securityContext: *container-security
+    volumeMounts:
+      - name: autoscaler-token
+        mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+        readOnly: true
+
+  # One worker group per model, of at most one pod. Its label places the model's
+  # Serve replica and Ray job actors; KubeRay gives Ray the container's CPU and
+  # GPU limits. The model's downloads go to its cache volume (volumes.yaml),
+  # which only one pod can mount.
   workerGroupSpecs:
     - groupName: mole
-      minReplicas: 1
+      minReplicas: 0
       maxReplicas: 1
       labels:
         vhmodels/project: mole
@@ -106,8 +134,7 @@ spec:
           securityContext: *pod-security
           containers:
             - name: ray-worker
-              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-mole:ray
-              imagePullPolicy: Always
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-mole:sha-f42bcfa
               env:
                 - {name: HF_HOME, value: /cache/huggingface}
                 # Ray would otherwise give each actor one thread.
@@ -124,7 +151,7 @@ spec:
             - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-mole-0}}
 
     - groupName: dinobloom
-      minReplicas: 1
+      minReplicas: 0
       maxReplicas: 1
       labels:
         vhmodels/project: dinobloom
@@ -137,8 +164,7 @@ spec:
           # rate-limited API check.
           initContainers:
             - name: dinov2-code
-              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-dinobloom:ray
-              imagePullPolicy: Always
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-dinobloom:sha-516c909
               command:
                 - python
                 - -c
@@ -169,8 +195,7 @@ spec:
                 - {name: cache, mountPath: /cache}
           containers:
             - name: ray-worker
-              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-dinobloom:ray
-              imagePullPolicy: Always
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-dinobloom:sha-516c909
               env:
                 - {name: HF_HOME, value: /cache/huggingface}
                 - {name: TORCH_HOME, value: /cache/torch}
@@ -185,7 +210,7 @@ spec:
             - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-dinobloom-0}}
 
     - groupName: hoptimus0
-      minReplicas: 1
+      minReplicas: 0
       maxReplicas: 1
       labels:
         vhmodels/project: hoptimus0
@@ -199,8 +224,7 @@ spec:
             - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
           containers:
             - name: ray-worker
-              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-hoptimus0:ray
-              imagePullPolicy: Always
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-hoptimus0:sha-f42bcfa
               env:
                 - {name: HF_HOME, value: /cache/huggingface}
                 - {name: OMP_NUM_THREADS, value: "2"}
@@ -218,7 +242,7 @@ spec:
             - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-hoptimus0-0}}
 
     - groupName: hyformer
-      minReplicas: 1
+      minReplicas: 0
       maxReplicas: 1
       labels:
         vhmodels/project: hyformer
@@ -229,8 +253,7 @@ spec:
           securityContext: *pod-security
           containers:
             - name: ray-worker
-              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-hyformer:ray
-              imagePullPolicy: Always
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-hyformer:sha-f42bcfa
               env:
                 - {name: HF_HOME, value: /cache/huggingface}
                 - {name: OMP_NUM_THREADS, value: "2"}
@@ -244,7 +267,7 @@ spec:
             - {name: cache, persistentVolumeClaim: {claimName: cache-vhmodels-hyformer-0}}
 
     - groupName: nicheformer
-      minReplicas: 1
+      minReplicas: 0
       maxReplicas: 1
       labels:
         vhmodels/project: nicheformer
@@ -255,8 +278,7 @@ spec:
           securityContext: *pod-security
           containers:
             - name: ray-worker
-              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-nicheformer:ray
-              imagePullPolicy: Always
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-nicheformer:sha-f42bcfa
               env:
                 - {name: HF_HOME, value: /cache/huggingface}
                 - {name: OMP_NUM_THREADS, value: "2"}
@@ -271,7 +293,7 @@ spec:
 
     # Fits every variant except T5, whose checkpoints are too large.
     - groupName: prottrans
-      minReplicas: 1
+      minReplicas: 0
       maxReplicas: 1
       labels:
         vhmodels/project: prottrans
@@ -282,8 +304,7 @@ spec:
           securityContext: *pod-security
           containers:
             - name: ray-worker
-              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-prottrans:ray
-              imagePullPolicy: Always
+              image: ghcr.io/helmholtzai-consultants-munich/vhmodels-prottrans:sha-f42bcfa
               env:
                 - {name: HF_HOME, value: /cache/huggingface}
                 - {name: OMP_NUM_THREADS, value: "2"}

@@ -61,8 +61,12 @@ class DinoBloom(BaseModel):
 
         # Build the DINOv2 architecture without downloading its pretrained
         # weights; the complete DinoBloom checkpoint below replaces them.
+        # skip_validation: no GitHub API call 
         self.model = torch.hub.load(
-            architecture["repo"], architecture["entrypoint"], pretrained=False
+            architecture["repo"],
+            architecture["entrypoint"],
+            pretrained=False,
+            skip_validation=True,
         )
 
         ckpt_path = resources["weights"]["files"]["checkpoint"]
