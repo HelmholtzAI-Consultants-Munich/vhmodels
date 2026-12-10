@@ -13,13 +13,13 @@ cluster must provide `sbatch`, `jq`, and `/usr/bin/apptainer`.
 Every job takes the absolute path of a JSON config with the keys below.
 [`config.json`](config.json) is a template: copy it anywhere, for example one
 config per model, and fill in absolute paths available on the compute nodes.
-`config.local.json` in this folder is ignored by Git for convenience.
 
 | Setting | Purpose |
 | --- | --- |
-| `IMAGE_DIR` | Stores the built `.sif` image |
+| `IMAGE_DIR` | Stores the built `.sif` image; with the Ray runtime, actors run in it when set |
 | `APPTAINER_CACHEDIR` | Host cache for the Ubuntu and uv base image layers |
 | `UV_CACHE_DIR` | Host cache for Python packages and the managed Python used during image builds |
+| `VENV_DIR` | Ray runtime without `IMAGE_DIR`: stores one uv venv per model |
 | `HF_CACHE_DIR` | Hugging Face model cache; weights go to `<HF_CACHE_DIR>/hub`, while the login token stays in `~/.cache/huggingface` |
 | `TORCH_CACHE_DIR` | PyTorch model cache |
 | `MODEL` | Registered model ID |
@@ -56,6 +56,18 @@ sbatch "${HPC_SCRIPTS}/build_apptainer.sbatch" "${CONFIG}"
 sbatch "${HPC_SCRIPTS}/run_inference.sbatch" "${CONFIG}"
 sbatch "${HPC_SCRIPTS}/run_inference_gpu.sbatch" "${CONFIG}"
 ```
+
+## Ray runtime (experimental)
+
+| Script | Node | Does |
+| --- | --- | --- |
+| `build_ray_env.sbatch` | CPU | Builds the configured model's uv venv under `VENV_DIR`; needs `uv` in `PATH` |
+| `ray_cluster.sbatch` | 2 GPUs of a supported type (no B300) on a shared GPU node, 30 min | Starts a single-node Ray cluster and keeps it up until `scancel` or the time limit |
+
+- Set `VHMODELS_PYTHON` to the Python 3.11 driver env with `vhmodels[cli,ray]`.
+- `ray_cluster.sbatch` uses `IMAGE_DIR`, `HF_CACHE_DIR`, `TORCH_CACHE_DIR`, `DATA_DIR`, `OUTPUT_DIR` and `VENV_DIR`; `MODEL` and `INFERENCE_SCRIPT` are chosen per job.
+- Actors run in the model images from `build_apptainer.sbatch` (`IMAGE_DIR`), or in venvs if `IMAGE_DIR` is unset.
+- Submitting jobs to the cluster: [docs/ray.md](../docs/ray.md#slurm-cluster).
 
 The conversion job defaults to `virtual-human-chc/prot_t5_xxl_bfd` on `main`. It requires a Hugging Face login that can open a PR on the model repository. To target another model or revision:
 

@@ -1,7 +1,6 @@
 """Command-line interface for listing, preparing, and running models."""
 
 import json
-import os
 import platform
 import shutil
 import subprocess
@@ -14,6 +13,8 @@ from rich.table import Table
 
 from vhmodels.models.registry import REGISTRY
 from vhmodels.utils import lima_utils
+from vhmodels.utils.uv_utils import MODEL_PYTHON, RAY_VERSION, model_uv_spec
+from vhmodels.utils.uv_utils import uv_build_cache_dir as _uv_build_cache_dir
 
 
 @click.group()
@@ -25,17 +26,6 @@ def main():
 console = Console()
 
 _UV_BUILD_CACHE_DEST = "/opt/uv-cache"
-
-
-def _uv_build_cache_dir():
-    """Return the host uv cache mounted during Apptainer image builds."""
-    configured = os.environ.get("UV_CACHE_DIR")
-    if configured:
-        return Path(configured).expanduser().resolve()
-
-    cache_home = os.environ.get("XDG_CACHE_HOME")
-    cache_root = Path(cache_home).expanduser() if cache_home else Path.home() / ".cache"
-    return (cache_root / "vhmodels" / "apptainer" / "uv").resolve()
 
 
 @main.command()
@@ -118,7 +108,6 @@ def _determine_current_platform():
 @click.argument("project")
 def create_env(project):
     """Create a Conda environment for a specific model."""
-    # Check if Conda is installed
     if not _check_conda_installed():
         return
 
@@ -177,6 +166,7 @@ def create_env(project):
                 "-m",
                 "pip",
                 "install",
+                "--no-deps",
                 "-e",
                 str(project_root),
             ],
@@ -210,8 +200,7 @@ def create_apptainer_image(project, output):
         raise click.ClickException(
             "Apptainer images can only be built on Linux or on macOS with Lima."
         )
-    # macOS uses a native ARM Lima VM plus Rosetta to build the same AMD64
-    # Linux image that runs natively on the supported HPC platform.
+    # macOS builds the linux-x86_64 image in an ARM Lima VM with Rosetta.
     target_platform = "linux-x86_64" if use_lima else host_platform
 
     supported_platforms = manifest.supported_platforms
@@ -224,19 +213,16 @@ def create_apptainer_image(project, output):
     package_dir = Path(__file__).resolve().parent.parent
     template_path = package_dir / "envs" / "Apptainer"
     target_dir = Path(manifest.model_dir)
-    apptainer_config = manifest.runtimes.apptainer
-    python_version = apptainer_config.python if apptainer_config else None
-    requirements_file = apptainer_config.requirements if apptainer_config else None
-    exclude_file = apptainer_config.exclude if apptainer_config else None
-    torch_backend = apptainer_config.torch_backend if apptainer_config else None
-    requirements_path = target_dir / requirements_file if requirements_file else None
-    exclude_path = target_dir / exclude_file if exclude_file else None
+    uv_spec = model_uv_spec(manifest)
+    requirements_path = uv_spec.requirements_path
+    exclude_path = uv_spec.exclude_path
+    torch_backend = uv_spec.torch_backend
 
     if not template_path.is_file():
         raise click.ClickException(
             f"Apptainer definition template not found at {template_path}"
         )
-    if not python_version or requirements_path is None:
+    if manifest.runtimes.apptainer is None or requirements_path is None:
         raise click.ClickException(
             f"Apptainer dependency configuration is missing for project '{project}'."
         )
@@ -295,14 +281,15 @@ def create_apptainer_image(project, output):
     replacements = {
         "{project}": project,
         "{model_dir}": target_dir.name,
-        "{python_version}": python_version,
-        "{requirements_file}": requirements_file,
+        "{python_version}": MODEL_PYTHON,
+        "{ray_version}": RAY_VERSION,
+        "{requirements_file}": requirements_path.name,
         "{torch_backend_arg}": (
             f"--torch-backend {torch_backend}" if torch_backend else ""
         ),
         "{exclude_arg}": (
-            f"--excludes /opt/vhmodels-src/vhmodels/models/{target_dir.name}/{exclude_file}"
-            if exclude_file
+            f"--excludes /opt/vhmodels-src/vhmodels/models/{target_dir.name}/{exclude_path.name}"
+            if exclude_path
             else ""
         ),
     }
@@ -325,9 +312,7 @@ def create_apptainer_image(project, output):
             definition_path.write_text(definition, encoding="utf-8")
             build_command = ["apptainer", "build"]
             if use_lima:
-                # Lima mounts /tmp as a small RAM disk. Large model images can
-                # fill it while Apptainer assembles the uncompressed rootfs, so
-                # place build scratch data on the VM's persistent disk instead.
+                # Lima's /tmp is a small RAM disk; build on the VM's disk.
                 build_command = [
                     "env",
                     "APPTAINER_TMPDIR=/var/tmp",
@@ -356,11 +341,28 @@ def create_apptainer_image(project, output):
 
 
 @main.command()
+@click.argument("project")
+@click.option("--force", is_flag=True, help="Rebuild an up-to-date venv.")
+def create_ray_env(project, force):
+    """Create the uv venv (under $VHMODELS_VENV_DIR) a model's Ray actor runs in."""
+    from vhmodels.vh_ray.envs import build_model_venv
+
+    if not REGISTRY.has_model(project):
+        raise click.ClickException(f"Model '{project}' is not registered.")
+    try:
+        build_model_venv(project, REGISTRY.get_model(project), force=force)
+    except subprocess.CalledProcessError as error:
+        raise click.ClickException(f"Failed to build the Ray venv for '{project}'.") from error
+    except (FileNotFoundError, RuntimeError) as error:
+        raise click.ClickException(str(error)) from error
+
+
+@main.command()
 @click.argument("model_id")
 @click.argument("data_json")
 @click.option(
     "--runtime",
-    type=click.Choice(["conda", "apptainer"]),
+    type=click.Choice(["conda", "apptainer", "ray"]),
     default="conda",
     show_default=True,
 )
