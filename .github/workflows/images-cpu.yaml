@@ -1,0 +1,229 @@
+name: CPU images
+
+on:
+  push:
+    branches:
+      - main
+      - ray
+      - cpu-images
+    paths:
+      - "vhmodels/**"
+      - ".dockerignore"
+      - ".github/workflows/images-cpu.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-cpu-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MODELS: mole dinobloom nicheformer
+
+jobs:
+  base:
+    name: base
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.meta.outputs.image }}@${{ steps.push.outputs.digest }}
+      models: ${{ steps.specs.outputs.models }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install package
+        run: python -m pip install -e ".[cli]"
+
+      - name: Image specs
+        id: specs
+        run: |
+          # Base build args from the model-free head image
+          {
+            echo "base_args<<EOF"
+            vh-checker image-spec --head | jq -r '.[0].build_args | to_entries[] | "\(.key)=\(.value)"'
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+          # One matrix entry per model; build args as KEY=VALUE lines
+          models="$(vh-checker image-spec ${MODELS} | jq -c 'map(.image += "-cpu"
+            | .build_args |= (del(.TORCH_BACKEND) | to_entries | map("\(.key)=\(.value)") | join("\n")))')"
+          echo "models=${models}" >> "${GITHUB_OUTPUT}"
+
+      - name: Image name and tags
+        id: meta
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/vhmodels-base-cpu"
+          tags="${image}:sha-${GITHUB_SHA::7}"
+          if [[ "${GITHUB_REF_NAME}" == main ]]; then
+            tags+=",${image}:latest"
+          else
+            tags+=",${image}:${GITHUB_REF_NAME//\//-}"
+          fi
+          echo "image=${image}" >> "${GITHUB_OUTPUT}"
+          echo "tags=${tags}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        id: push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: vhmodels/envs/Dockerfile.cpu
+          target: base
+          build-args: ${{ steps.specs.outputs.base_args }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=registry,ref=${{ steps.meta.outputs.image }}:buildcache
+          cache-to: type=registry,ref=${{ steps.meta.outputs.image }}:buildcache,mode=max
+
+  models:
+    name: ${{ matrix.model.id }}
+    needs: base
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.base.outputs.models) }}
+
+    env:
+      TEST_IMAGE: vhmodels-test:${{ matrix.model.id }}
+      # The pushed base, by digest, so that every model image shares its layers
+      BASE_CONTEXT: base=docker-image://${{ needs.base.outputs.image }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Image name and tags
+        id: meta
+        env:
+          IMAGE_NAME: ${{ matrix.model.image }}
+          VERSION_TAG: ${{ matrix.model.tag }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}"
+          tags="${image}:sha-${GITHUB_SHA::7}"
+          if [[ "${GITHUB_REF_NAME}" == main ]]; then
+            tags+=",${image}:${VERSION_TAG},${image}:latest"
+          else
+            tags+=",${image}:${GITHUB_REF_NAME//\//-}"
+          fi
+          echo "image=${image}" >> "${GITHUB_OUTPUT}"
+          echo "tags=${tags}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: vhmodels/envs/Dockerfile.cpu
+          build-args: ${{ matrix.model.build_args }}
+          build-contexts: ${{ env.BASE_CONTEXT }}
+          load: true
+          tags: ${{ env.TEST_IMAGE }}
+          cache-from: type=registry,ref=${{ steps.meta.outputs.image }}:buildcache
+          cache-to: type=registry,ref=${{ steps.meta.outputs.image }}:buildcache,mode=max
+
+      - name: Smoke test
+        env:
+          MODEL_DIR: ${{ matrix.model.model_dir }}
+          BUILD_ARGS: ${{ matrix.model.build_args }}
+        run: |
+          ray_version="$(sed -n 's/^RAY_VERSION=//p' <<< "${BUILD_ARGS}")"
+          docker run --rm --user "$(id -u):$(id -g)" "${TEST_IMAGE}" \
+            /opt/venv/bin/python -c "
+          import importlib, importlib.metadata, ray, ray.serve, torch
+          import vhmodels.vh_ray.serve.deployment
+          importlib.import_module('vhmodels.models.${MODEL_DIR}.model')
+          assert ray.__version__ == '${ray_version}', ray.__version__
+          assert torch.version.cuda is None, 'torch has a CUDA build'
+          nvidia = [d.name for d in importlib.metadata.distributions() if d.name.lower().startswith('nvidia')]
+          assert not nvidia, nvidia
+          print('ray', ray.__version__, 'torch', torch.__version__)
+          "
+          docker image ls "${TEST_IMAGE}"
+
+      - name: Run the example
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          EXAMPLE: examples/${{ matrix.model.id }}/run.py
+        run: |
+          # The example's load_model() loads the model in this process, on CPU.
+          docker run --rm --user "$(id -u):$(id -g)" -e HF_TOKEN -e HOME=/tmp -w /tmp \
+            -v "${PWD}:/repo:ro" "${TEST_IMAGE}" \
+            /opt/venv/bin/python -c "
+          import runpy, sys
+          import vhmodels
+          from vhmodels.vh_checker.factory import _unwrap_model_result
+          from vhmodels.vh_ray.actor import ModelActor
+
+          class Model:
+              def __init__(self, project, model=None, **load_kwargs):
+                  self._actor = ModelActor(project, model, None, load_kwargs)
+
+              def embed(self, input, **kwargs):
+                  return _unwrap_model_result(self._actor.embed(input, **kwargs))
+
+              def predict(self, input, **kwargs):
+                  return _unwrap_model_result(self._actor.predict(input, **kwargs))
+
+              def __enter__(self):
+                  return self
+
+              def __exit__(self, *exc_info):
+                  pass
+
+          vhmodels.load_model = Model
+          runpy.run_path(sys.argv[1], run_name='__main__')
+          " "/repo/${EXAMPLE}"
+
+      - name: Push
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: vhmodels/envs/Dockerfile.cpu
+          build-args: ${{ matrix.model.build_args }}
+          build-contexts: ${{ env.BASE_CONTEXT }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ matrix.model.tag }}
+          cache-from: type=registry,ref=${{ steps.meta.outputs.image }}:buildcache

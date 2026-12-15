@@ -42,6 +42,7 @@ with vhmodels.load_model(project="dinobloom", model="s") as model:
 - **Timeout.** Each request to the model, loading included, fails after 600 s; pass `timeout=` to `load_model` to change it.
 - **Apptainer GPUs:** set `APPTAINER_NV=1` to use an NVIDIA GPU. Inputs outside Apptainer's default mounts need `APPTAINER_BINDPATH`, set before the first `embed()`.
 - **GHCR.** Every model has an image on GHCR, `ghcr.io/helmholtzai-consultants-munich/vhmodels-<project>`, tagged `ray` (from the `ray` branch).
+- **CPU images.** MolE, DinoBloom and Nicheformer also have CPU-only images, `vhmodels-<project>-cpu`, on the shared base `vhmodels-base-cpu` ([Dockerfile.cpu](vhmodels/envs/Dockerfile.cpu), [images-cpu.yaml](.github/workflows/images-cpu.yaml)).
 
 ## Examples
 
