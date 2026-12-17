@@ -4,6 +4,17 @@
 model's Apptainer image or, on Kubernetes, its image's worker pods. Scripts
 stay the same; only `runtime` changes.
 
+Ray is a framework for running and scaling ML workloads on a cluster: it
+schedules models across nodes and GPUs, and with [Ray Serve](#ray-serve) also
+serves them as an inference service over HTTP.
+
+| | `runtime="apptainer"` (default) | `runtime="ray"` |
+| --- | --- | --- |
+| Model runs | In an Apptainer instance on the machine running your script | As a Ray actor on a cluster: a Slurm job or Kubernetes |
+| GPUs | The machine's, not scheduled | Assigned by Ray per model, so models run in parallel and small ones share a GPU |
+| Model lifetime | Your script | Your script, or a long-lived HTTP app with [Ray Serve](#ray-serve) |
+| Use it for | One script on a laptop, workstation or Slurm job | Several models or users on one cluster, and serving over HTTP |
+
 ## Setup
 
 Install [uv](https://docs.astral.sh/uv/), then create the Python 3.11 driver
@@ -60,6 +71,10 @@ Ray Serve keeps models loaded as HTTP apps, one per model, until you remove
 them or the cluster ends; failed replicas are restarted. With `load_model`, a
 model lives only as long as your script.
 
+The table lists the commands to deploy, call and remove models on the
+[Slurm cluster](#slurm-cluster), run from the login node; for Kubernetes, see
+[below](#kubernetes).
+
 | Step | Command (login node, connected as above) |
 | --- | --- |
 | Connect | As above; the env file also sets `RAY_DASHBOARD_ADDRESS` for the `serve` CLI and `VHMODELS_SERVE_URL` |
@@ -76,7 +91,7 @@ model lives only as long as your script.
 - **One request at a time per replica;** further requests wait in a queue.
 - **Input** has the model's [input type](../vhmodels/models/README.md#input-types), which `GET <app>/info` shows. Other body fields go to the model as keyword arguments. Paths resolve on the replica, so use absolute paths under `DATA_DIR`, or upload the files.
 - **Responses** are the model's result, e.g. `{"output": [[...]]}`.
-- **Python clients** on the cluster can skip HTTP: `serve.get_app_handle("hyformer").embed.remote(input=[...]).result()`.
+- **Python clients** connected to the same Ray cluster, i.e. Ray Jobs on the Slurm cluster, can skip HTTP: `serve.get_app_handle("hyformer").embed.remote(input=[...]).result()`. Other clients, including all on Kubernetes, use HTTP.
 
 | Status | Cause |
 | --- | --- |

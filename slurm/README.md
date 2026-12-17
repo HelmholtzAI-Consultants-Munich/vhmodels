@@ -64,7 +64,9 @@ sbatch "${HPC_SCRIPTS}/apptainer/run_inference_gpu.sbatch" "${CONFIG}"
 
 ## Ray runtime
 
-Prepare the images (above), set `VHMODELS_PYTHON` to the Ray driver env's
-Python, and start the cluster as in [docs/ray.md](../docs/ray.md#slurm-cluster).
+Prepare the images (above), export `VHMODELS_PYTHON` as the Ray driver env's
+Python before `sbatch`, e.g. `export VHMODELS_PYTHON=<repo>/.venv/bin/python`
+(installing vhmodels does not set it), and start the cluster as in
+[docs/ray.md](../docs/ray.md#slurm-cluster).
 
 Slurm logs go to `<job-name>-<job-id>.out` and `.err` in the submission directory. Adjust the `#SBATCH` partition, QoS, time, memory or GPU settings for your cluster.

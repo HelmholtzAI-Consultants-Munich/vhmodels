@@ -79,13 +79,13 @@ class RayModelProxy:
         return self._call("info")
 
     def embed(self, input, **kwargs):
-        check_input(self.model_input, input)
+        input = check_input(self.model_input, input)
         return _unwrap_model_result(
             self._call("embed", input, cwd=os.getcwd(), **kwargs)
         )
 
     def predict(self, input, embedding=None, **kwargs):
-        check_input(self.model_input, input)
+        input = check_input(self.model_input, input)
         return _unwrap_model_result(
             self._call("predict", input, embedding=embedding, cwd=os.getcwd(), **kwargs)
         )

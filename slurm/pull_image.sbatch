@@ -29,7 +29,7 @@ if [[ -z "${MODEL}" ]]; then
     exit 1
 fi
 
-# OCI image on GHCR, built by .github/workflows/images.yaml.
+# Docker (OCI) image on GHCR, built by .github/workflows/images.yaml.
 IMAGE_REPO="${VHMODELS_IMAGE_REPO:-ghcr.io/helmholtzai-consultants-munich}"
 IMAGE_REF="${IMAGE_REPO}/vhmodels-${MODEL}:${IMAGE_TAG}"
 
@@ -65,7 +65,7 @@ trap cleanup EXIT
 
 mkdir -p "${APPTAINER_TMPDIR}"
 
-# The OCI image plus the worker %startscript of the Apptainer runtime.
+# The Docker (OCI) image plus the worker %startscript of the Apptainer runtime.
 DEFINITION="${SCRATCH_DIR}/vhmodels-${MODEL}.def"
 cat > "${DEFINITION}" <<DEF
 Bootstrap: docker

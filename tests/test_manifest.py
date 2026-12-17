@@ -16,6 +16,7 @@ from vhmodels.models import discovery
 from vhmodels.models.registry import REGISTRY
 from vhmodels.models.schema import ModelInput, Ray, Source
 from vhmodels.models.source_resolver import SourceResolver
+from vhmodels.vh_checker.factory import check_input
 from vhmodels.utils.uv_utils import (
     EXCLUDE_FILE,
     MODEL_PYTHON,
@@ -40,8 +41,10 @@ def test_ray_gpu_share_must_be_positive(num_gpus):
     ("spec", "valid", "invalid"),
     [
         ({"type": "sequences"}, ["CCO", "MKTAYIAK"], "CCO"),
+        ({"type": "sequences"}, ["CCO"], []),
         ({"type": "file"}, "/data/molecules.tsv", ["/data/molecules.tsv"]),
         ({"type": "images"}, "/data/tiles", 5),
+        ({"type": "images"}, ["/data/a.png"], []),
         ({"type": "images"}, ["/data/a.png", "/data/b.png"], {"a": "/data/a.png"}),
         (
             {"type": "named_files", "keys": ["technology_mean", "data"]},
@@ -55,6 +58,22 @@ def test_model_input_accepts_its_shape_only(spec, valid, invalid):
     model_input.check(valid)
     with pytest.raises(ValueError, match="Expected input"):
         model_input.check(invalid)
+
+
+@pytest.mark.parametrize(
+    ("spec", "input", "expected"),
+    [
+        ({"type": "file"}, Path("/data/molecules.tsv"), "/data/molecules.tsv"),
+        ({"type": "images"}, [Path("/data/a.png")], ["/data/a.png"]),
+        (
+            {"type": "named_files", "keys": ["data"]},
+            {"data": Path("/data/cells.h5ad")},
+            {"data": "/data/cells.h5ad"},
+        ),
+    ],
+)
+def test_check_input_accepts_paths_as_str(spec, input, expected):
+    assert check_input(ModelInput.model_validate(spec), input) == expected
 
 
 @pytest.mark.parametrize(

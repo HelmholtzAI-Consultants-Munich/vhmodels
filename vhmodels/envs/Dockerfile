@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Per-model OCI image, or the model-free Ray head image without MODEL_DIR and
-# REQUIREMENTS_FILE; build context is the repository root.
+# Per-model Docker (OCI) image, or the model-free Ray head image without
+# MODEL_DIR and REQUIREMENTS_FILE; build context is the repository root.
 FROM ghcr.io/astral-sh/uv:0.12.3 AS uv
 
 FROM docker.io/library/ubuntu:24.04

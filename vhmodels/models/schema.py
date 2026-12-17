@@ -106,21 +106,27 @@ class ModelInput(_Strict):
 
     def check(self, input):
         """Raise ``ValueError`` if ``input`` does not have this shape."""
-        is_strings = isinstance(input, list) and all(isinstance(i, str) for i in input)
+        is_strings = (
+            isinstance(input, list)
+            and bool(input)
+            and all(isinstance(i, str) for i in input)
+        )
         if self.type == "sequences":
-            valid, expected = is_strings, "a list of strings"
+            valid, expected = is_strings, "a non-empty list of strings"
         elif self.type == "file":
             valid, expected = isinstance(input, str), "a file path"
         elif self.type == "images":
             valid = isinstance(input, str) or is_strings
-            expected = "an image or folder path, or a list of image paths"
-        else:
+            expected = "an image or folder path, or a non-empty list of image paths"
+        elif self.type == "named_files":
             valid = (
                 isinstance(input, dict)
                 and set(input) == set(self.keys)
                 and all(isinstance(path, str) for path in input.values())
             )
             expected = f"a dict of paths with keys {self.keys}"
+        else:
+            raise NotImplementedError(f"No check for input type {self.type!r}.")
         if not valid:
             raise ValueError(f"Expected input: {expected}; got {input!r:.100}.")
 

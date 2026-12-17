@@ -5,10 +5,19 @@ import socket
 import time
 
 
-# Frames the relay's JSON reply on stdout, so other output is ignored.
+# Host <-> worker contract; both sides import these constants.
+#
+# Requests (one JSON line on the worker socket):
+#   load:    {"type", "project", "model", "resources", "load_kwargs"}
+#   embed:   {"type", "input", "kwargs", "cwd"}
+#   predict: {"type", "input", "embedding", "kwargs", "cwd"}
+# Replies: {"ok": true, "result": ...} or {"ok": false, "error": ...}.
+#
+# The relay prints the reply to stdout as
+#   RESULT_MARKER + json.dumps(reply) + RESULT_MARKER + "\n"
+# and the host ignores all other stdout (progress bars, logging, warnings).
 RESULT_MARKER = "===VHMODELS_RESULT==="
 
-# Request types; the worker replies {"ok": bool, "result" | "error": ...}.
 MESSAGE_TYPE_KEY = "type"
 LOAD_MESSAGE_TYPE = "load"
 EMBED_MESSAGE_TYPE = "embed"

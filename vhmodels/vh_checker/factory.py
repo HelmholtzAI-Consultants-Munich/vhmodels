@@ -55,10 +55,21 @@ def resolve_ray_model(project, model=None, image_path=None):
     return variant, resources, image_path
 
 
+def _fspath(value):
+    return os.fspath(value) if isinstance(value, os.PathLike) else value
+
+
 def check_input(model_input, input):
-    """Check ``input`` against the manifest's ``implementation.input``, if any."""
+    """Return ``input`` with paths as ``str``, checked against the manifest's ``implementation.input``, if any."""
+    if isinstance(input, list):
+        input = [_fspath(item) for item in input]
+    elif isinstance(input, dict):
+        input = {key: _fspath(value) for key, value in input.items()}
+    else:
+        input = _fspath(input)
     if model_input is not None:
         model_input.check(input)
+    return input
 
 
 def _extract_frame(stdout, stderr):
@@ -149,7 +160,7 @@ class ModelProxy:
             )
 
     def embed(self, input, **kwargs):
-        check_input(self.model_input, input)
+        input = check_input(self.model_input, input)
         self._ensure_backend_available()
         raw_result = self._process_manager.embed(
             input=input,
@@ -159,7 +170,7 @@ class ModelProxy:
         return _unwrap_model_result(raw_result)
 
     def predict(self, input, embedding=None, **kwargs):
-        check_input(self.model_input, input)
+        input = check_input(self.model_input, input)
         self._ensure_backend_available()
         raw_result = self._process_manager.predict(
             input=input,

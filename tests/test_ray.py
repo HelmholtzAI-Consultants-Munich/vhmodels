@@ -71,7 +71,7 @@ def test_proxies_reject_input_of_the_wrong_shape_before_running():
     proxy = factory.ModelProxy("hyformer", "unused.sif", model_input=model_input)
 
     # A bare SMILES string would otherwise be split into characters.
-    with pytest.raises(ValueError, match="a list of strings"):
+    with pytest.raises(ValueError, match="a non-empty list of strings"):
         proxy.embed("CCO")
 
 
@@ -287,4 +287,4 @@ def test_serve_rejects_input_the_model_does_not_take():
         call_model(lambda **kwargs: kwargs, ModelRequest(input="CCO"), model_input)
 
     assert raised.value.status_code == 422
-    assert "a list of strings" in raised.value.detail
+    assert "a non-empty list of strings" in raised.value.detail
