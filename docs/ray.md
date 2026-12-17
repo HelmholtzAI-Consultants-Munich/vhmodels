@@ -46,7 +46,7 @@ starts a long-lived single-node Ray cluster; scripts run on it as
 | Submit | `ray job submit --working-dir examples/mole -- python run.py` |
 | Monitor | `ray job list`, `ray job logs -f <id>`, dashboard at `RAY_ADDRESS` |
 | Cancel a job | `ray job stop <id>` |
-| Serve models | `serve deploy examples/ray/serve.yaml`; see [Ray Serve](#ray-serve) |
+| Serve models | `serve deploy /abs/serve.yaml`; see [Ray Serve](#ray-serve) |
 | Stop the cluster | `scancel <cluster job id>` (default time limit: 30 min) |
 
 - **Scripts are unchanged.** `load_model(runtime="ray")` inside a job connects to the cluster; `--no-wait` returns right after submitting.
@@ -63,9 +63,9 @@ model lives only as long as your script.
 | Step | Command (login node, connected as above) |
 | --- | --- |
 | Connect | As above; the env file also sets `RAY_DASHBOARD_ADDRESS` for the `serve` CLI and `VHMODELS_SERVE_URL` |
-| Deploy | `serve deploy examples/ray/serve.yaml` (one app per model), or pass the config to `ray/cluster.sbatch` |
+| Deploy | `serve deploy /abs/serve.yaml`, a Serve config with one app per model, or pass it to `ray/cluster.sbatch` |
 | Status | `serve status`; the dashboard's Serve tab |
-| Embed | `curl -X POST <serve URL>/hyformer/embed -H 'Content-Type: application/json' -d '{"input": [...]}'` |
+| Embed | `curl -X POST <serve URL>/mole/embed -H 'Content-Type: application/json' -d '{"input": "<DATA_DIR>/molecules.tsv"}'` |
 | Upload files | `curl -F input=@examples_molecules.tsv <serve URL>/mole/predict/files`; see [File uploads](#file-uploads) |
 | Other routes | `POST <app>/predict`, `GET <app>/info`; the body holds the keyword arguments of `embed`/`predict` |
 | API docs | `<serve URL>/<app>/docs` (OpenAPI) |
@@ -76,7 +76,7 @@ model lives only as long as your script.
 - **One request at a time per replica;** further requests wait in a queue.
 - **Input** has the model's [input type](../vhmodels/models/README.md#input-types), which `GET <app>/info` shows. Other body fields go to the model as keyword arguments. Paths resolve on the replica, so use absolute paths under `DATA_DIR`, or upload the files.
 - **Responses** are the model's result, e.g. `{"output": [[...]]}`.
-- **Python clients** on the cluster can skip HTTP: `serve.get_app_handle("hyformer").embed.remote(input=[...]).result()`.
+- **Python clients** on the cluster can skip HTTP: `serve.get_app_handle("mole").embed.remote(input="<DATA_DIR>/molecules.tsv").result()`.
 
 | Status | Cause |
 | --- | --- |
@@ -95,7 +95,7 @@ The replica keeps them only for that request.
 | Input type | Form fields | Example |
 | --- | --- | --- |
 | `file` | one `input` file | `curl -F input=@examples_molecules.tsv <serve URL>/mole/predict/files` |
-| `images` | one or more `input` files, embedded in upload order | `curl -F input=@a.tif -F input=@b.tif <serve URL>/hoptimus0/embed/files` |
+| `images` | one or more `input` files, embedded in upload order | `curl -F input=@a.bmp -F input=@b.bmp <serve URL>/dinobloom/embed/files` |
 | `named_files` | one file per key | `curl -F technology_mean=@mean.npy -F data=@cells.h5ad <serve URL>/nicheformer/embed/files` |
 
 - **Keyword arguments** go in a `kwargs` field as a JSON object, e.g. `-F 'kwargs={"batch_size": 8}'`.
@@ -104,7 +104,7 @@ The replica keeps them only for that request.
 ## Kubernetes
 
 The head's `vhmodels/image-nodes=true` label tells vhmodels that each model
-runs on Ray worker pods started from its image; the same scripts and Serve
-configs run as on Slurm. Input paths
-must exist on the pod: pass the files in a Ray job's `--working-dir`, or upload
-them to Serve. Setup and usage: [k8s/README.md](../k8s/README.md).
+runs on Ray worker pods started from its image. Kubernetes serves only MolE,
+DinoBloom (`s`) and Nicheformer, with Ray Serve; Ray jobs and the other models
+run on [Slurm](#slurm-cluster). Input files must be
+[uploaded](#file-uploads). Setup and usage: [k8s/README.md](../k8s/README.md).

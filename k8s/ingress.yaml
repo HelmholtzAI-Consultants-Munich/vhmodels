@@ -1,5 +1,6 @@
-# Serve for campus and VPN clients at https://<ingress address>/vhmodels/<app>/...
+# Serve for campus and VPN clients at https://vhmodels.helmholtz-munich.de/vhmodels/<app>/...
 # No authentication; see "Open Serve to campus and VPN" in k8s/README.md.
+# The TLS certificate and key are in the Secret vhmodels-tls.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -9,14 +10,18 @@ metadata:
   annotations:
     nginx.ingress.kubernetes.io/use-regex: "true"
     nginx.ingress.kubernetes.io/rewrite-target: /$2
-    # Uploads up to 500 MB (nginx default: 1 MB), requests up to 1 h (default: 60 s).
-    nginx.ingress.kubernetes.io/proxy-body-size: 500m
+    # Uploads up to 2 MB (nginx default: 1 MB), requests up to 1 h (default: 60 s).
+    nginx.ingress.kubernetes.io/proxy-body-size: 2m
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
 spec:
   ingressClassName: nginx
+  tls:
+    - hosts: [vhmodels.helmholtz-munich.de]
+      secretName: vhmodels-tls
   rules:
-    - http:
+    - host: vhmodels.helmholtz-munich.de
+      http:
         paths:
           - path: /vhmodels(/|$)(.*)
             pathType: ImplementationSpecific

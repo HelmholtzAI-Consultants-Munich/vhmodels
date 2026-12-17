@@ -6,6 +6,22 @@ Each model lives in its own folder with its code, metadata and dependencies,
 and runs in its own Apptainer image. The [model catalog](vhmodels/models/README.md)
 lists all models and their variants.
 
+## Try it out
+
+MolE, DinoBloom (variant `s`) and Nicheformer run as a demo service, reachable
+from campus or VPN without installing anything:
+
+```bash
+curl -F input=@examples/mole/data/examples_molecules.tsv https://vhmodels.helmholtz-munich.de/vhmodels/mole/predict/files
+```
+
+The [demo page](docs/demo.md) has the example files to download and the
+commands for all three models.
+
+> **Note:** The demo is an example of requesting inference from a Kubernetes
+> service. For the full package, with Apptainer, Ray and Ray Serve on Slurm or
+> Kubernetes, see the guide below.
+
 ## Installation
 
 ```bash

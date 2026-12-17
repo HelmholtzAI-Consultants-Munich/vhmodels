@@ -18,12 +18,14 @@ data:
         args:
           project: mole
           device: cpu
+          # Molecules per request; keeps the worker within its memory limit.
+          max_inputs: 500
         # No replica while idle: the first request starts one, and with it the
-        # model's worker. The replica stops 10 minutes after the last request,
+        # model's worker. The replica stops 5 minutes after the last request,
         # the worker a minute later. At most one replica, as one worker.
         deployments: &scale-to-zero
           - name: ModelDeployment
-            autoscaling_config: {min_replicas: 0, max_replicas: 1}
+            autoscaling_config: {min_replicas: 0, max_replicas: 1, downscale_delay_s: 300}
       - name: dinobloom
         route_prefix: /dinobloom
         import_path: vhmodels.vh_ray.serve.deployment:build_app
@@ -31,21 +33,8 @@ data:
           project: dinobloom
           model: s
           device: cpu
-        deployments: *scale-to-zero
-      - name: hoptimus0
-        route_prefix: /hoptimus0
-        import_path: vhmodels.vh_ray.serve.deployment:build_app
-        args:
-          project: hoptimus0
-          device: cuda:0
-        deployments: *scale-to-zero
-      - name: hyformer
-        route_prefix: /hyformer
-        import_path: vhmodels.vh_ray.serve.deployment:build_app
-        args:
-          project: hyformer
-          model: hyformer_molecules_8M
-          device: cpu
+          # Images per request.
+          max_inputs: 128
         deployments: *scale-to-zero
       - name: nicheformer
         route_prefix: /nicheformer
@@ -53,12 +42,7 @@ data:
         args:
           project: nicheformer
           device: cpu
-        deployments: *scale-to-zero
-      - name: prottrans
-        route_prefix: /prottrans
-        import_path: vhmodels.vh_ray.serve.deployment:build_app
-        args:
-          project: prottrans
-          model: prot_bert
-          device: cpu
+          # Cells per request, and cells embedded at once; memory grows with the latter.
+          max_inputs: 16
+          batch_size: 4
         deployments: *scale-to-zero

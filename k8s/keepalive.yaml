@@ -1,0 +1,50 @@
+# Keeps the workers' images on the service's node while no worker runs, so a
+# worker starts without pulling: one container per image, which only sleeps.
+# A node removes only images that no container uses. Images: the same tags as
+# raycluster.yaml. Node: <node>, which applying fills in from VHMODELS_NODE.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: vhmodels-keepalive
+  labels:
+    app.kubernetes.io/part-of: vhmodels-inference
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: vhmodels-keepalive}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vhmodels-keepalive
+        app.kubernetes.io/part-of: vhmodels-inference
+    spec:
+      nodeSelector: {kubernetes.io/hostname: <node>}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 100
+        seccompProfile:
+          type: RuntimeDefault
+      automountServiceAccountToken: false
+      # sleep ignores the stop signal; this ends it after a second, not 30.
+      terminationGracePeriodSeconds: 1
+      containers:
+        - name: mole
+          image: ghcr.io/helmholtzai-consultants-munich/vhmodels-mole-cpu:sha-48d096a
+          command: [sleep, infinity]
+          resources: &resources
+            requests: {cpu: 1m, memory: 16Mi}
+            limits: {cpu: 10m, memory: 32Mi}
+          securityContext: &container-security
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+        - name: dinobloom
+          image: ghcr.io/helmholtzai-consultants-munich/vhmodels-dinobloom-cpu:sha-48d096a
+          command: [sleep, infinity]
+          resources: *resources
+          securityContext: *container-security
+        - name: nicheformer
+          image: ghcr.io/helmholtzai-consultants-munich/vhmodels-nicheformer-cpu:sha-48d096a
+          command: [sleep, infinity]
+          resources: *resources
+          securityContext: *container-security
