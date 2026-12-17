@@ -25,6 +25,15 @@ class BaseModel(ABC):
         except (ImportError, AttributeError) as error:
             raise ImportError(f"Error loading class {class_path}: {error}") from error
 
+    # Inputs per request; models set it from the load option max_inputs.
+    max_inputs = None
+
+    def check_input_count(self, count, unit, hint=""):
+        """Raise ValueError if a request has more than ``max_inputs`` inputs."""
+        if self.max_inputs is not None and count > self.max_inputs:
+            message = f"At most {self.max_inputs} {unit} per request, got {count}."
+            raise ValueError(f"{message} {hint}".strip())
+
     @abstractmethod
     def load_model(self, model, resources, **kwargs):
         """Load ``model`` (a variant) from host-resolved ``resources`` ({name: dict})."""

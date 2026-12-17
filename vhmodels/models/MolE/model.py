@@ -23,10 +23,10 @@ class MolE(BaseModel):
         self.screening = None
         self.device = None
 
-    @staticmethod
-    def _read_molecules(input):
+    def _read_molecules(self, input):
         """Read and validate the named SMILES table used by MolE."""
         molecules = pd.read_csv(input, sep="\t")
+        self.check_input_count(len(molecules), "molecules")
         required_columns = ["chem_name", "smiles"]
         missing_columns = set(required_columns).difference(molecules.columns)
         if missing_columns:
@@ -64,12 +64,15 @@ class MolE(BaseModel):
         - model.pth: Contains the model weights.
 
         device : torch.device or str, optional
+        max_inputs : int, optional
+            Most molecules per request; no limit by default.
 
         Returns
         -------
         None
         """
         self.device = resolve_torch_device(torch, kwargs.get("device", "auto"))
+        self.max_inputs = kwargs.get("max_inputs")
 
         weights = resources["weights"]["files"]
         cfg = yaml.safe_load(open(weights["config"]))

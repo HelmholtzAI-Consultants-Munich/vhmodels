@@ -45,6 +45,9 @@ class DinoBloom(BaseModel):
         device : torch.device or str, optional
             The device that should be used. Either "cuda" or "cpu".
 
+        max_inputs : int, optional
+            Most images per request; no limit by default.
+
         Returns
         ------
         None
@@ -55,6 +58,7 @@ class DinoBloom(BaseModel):
             )
 
         self.device = resolve_torch_device(torch, kwargs.get("device", "auto"))
+        self.max_inputs = kwargs.get("max_inputs")
 
         embed_dim = self.embed_dims[model]
         architecture = resources["architecture"]
@@ -145,6 +149,8 @@ class DinoBloom(BaseModel):
 
         else:
             raise ValueError(f"Unsupported input type: {type(input)}")
+
+        self.check_input_count(len(images), "images")
 
         # apply transforms
         tensors = [self.img_transform(img) for img in images]

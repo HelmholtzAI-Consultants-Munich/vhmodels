@@ -15,12 +15,20 @@ class Nicheformer(BaseModel):
         self.model = None
         self.tokenizer = None
         self.device = None
+        self.batch_size = None
 
     def load_model(self, model, resources, **kwargs):
-        """Load the Nicheformer model and tokenizer from Hugging Face."""
+        """Load the Nicheformer model and tokenizer from Hugging Face.
+
+        Options: ``device``; ``max_inputs``, the most cells per request; and
+        ``batch_size``, the most cells embedded at once, which bounds a
+        request's memory. Neither is limited by default.
+        """
         weights = resources["weights"]
 
         self.device = resolve_torch_device(torch, kwargs.get("device", "auto"))
+        self.max_inputs = kwargs.get("max_inputs")
+        self.batch_size = kwargs.get("batch_size")
         self.model = AutoModelForMaskedLM.from_pretrained(
             weights["repo_id"], trust_remote_code=True
         ).to(self.device)
@@ -38,7 +46,8 @@ class Nicheformer(BaseModel):
             Mapping with ``technology_mean`` (a ``.npy`` path) and ``data``
             (an ``.h5ad`` path).
         batch_size : int, optional
-            Number of cells tokenized and embedded at once. Defaults to 32.
+            Number of cells tokenized and embedded at once. Defaults to 32,
+            and to at most the load option ``batch_size``.
         max_cells : int, optional
             Limit processing to the first cells in the dataset. Good for smoke tests. Defaults to None (process all cells).
 
@@ -50,13 +59,15 @@ class Nicheformer(BaseModel):
         if self.model is None or self.tokenizer is None:
             raise RuntimeError("Model not loaded. Call load_model() first.")
 
-        batch_size = kwargs.get("batch_size", self.DEFAULT_BATCH_SIZE)
+        batch_size = kwargs.get("batch_size", self.batch_size or self.DEFAULT_BATCH_SIZE)
         if (
             not isinstance(batch_size, int)
             or isinstance(batch_size, bool)
             or batch_size <= 0
         ):
             raise ValueError("batch_size must be a positive integer.")
+        if self.batch_size:
+            batch_size = min(batch_size, self.batch_size)
 
         max_cells = kwargs.get("max_cells")
         if max_cells is not None and (
@@ -75,6 +86,9 @@ class Nicheformer(BaseModel):
             cell_count = adata.n_obs
             if max_cells is not None:
                 cell_count = min(cell_count, max_cells)
+            self.check_input_count(
+                cell_count, "cells", "Pass max_cells to embed only the first cells."
+            )
 
             for start in range(0, cell_count, batch_size):
                 stop = min(start + batch_size, cell_count)
