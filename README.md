@@ -15,6 +15,20 @@ from campus or VPN without installing anything:
 curl -F input=@examples/mole/data/examples_molecules.tsv https://vhmodels.helmholtz-munich.de/models/mole/predict/files
 ```
 
+Or in python:
+
+```python
+import requests
+
+url = "https://vhmodels.helmholtz-munich.de/models/mole/predict/files"
+
+with open("examples/mole/data/examples_molecules.tsv", "rb") as f:
+    response = requests.post(url, files={"input": f}, timeout=1200)
+
+response.raise_for_status()
+predictions = response.json()["output"]
+```
+
 The [demo page](docs/demo.md) has the example files to download and the
 commands for all three models.
 
