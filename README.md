@@ -12,7 +12,7 @@ MolE, DinoBloom (variant `s`) and Nicheformer run as a demo service, reachable
 from campus or VPN without installing anything:
 
 ```bash
-curl -F input=@examples/mole/data/examples_molecules.tsv https://vhmodels.helmholtz-munich.de/vhmodels/mole/predict/files
+curl -F input=@examples/mole/data/examples_molecules.tsv https://vhmodels.helmholtz-munich.de/models/mole/predict/files
 ```
 
 The [demo page](docs/demo.md) has the example files to download and the

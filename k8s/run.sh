@@ -125,7 +125,7 @@ test_model() {
         # Only now: kubectl port-forward exits if the port is closed on first use,
         # and after an upload the app rejected, so the next model reopens it.
         port_forward svc/vhmodels-head 8000 || return 1
-        SERVE=http://localhost:$LOCAL_PORT
+        SERVE=http://localhost:$LOCAL_PORT/models
     fi
     # The request waits for the model's worker if it is idle (about a minute);
     # a first start also downloads the model's sources.

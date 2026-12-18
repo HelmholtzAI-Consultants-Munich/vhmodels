@@ -29,9 +29,9 @@ k8s/
 
 | Model | Serve app | Variant | Per request, at most | RAM, reserved / limit | Cache volume |
 | --- | --- | --- | --- | --- | --- |
-| MolE | `/mole` | | 500 molecules | 2Gi / 4Gi | 5Gi |
-| DinoBloom | `/dinobloom` | `s` | 128 images | 1Gi / 2Gi | 10Gi |
-| Nicheformer | `/nicheformer` | | 16 cells, embedded 4 at a time | 1.25Gi / 3Gi | 5Gi |
+| MolE | `/models/mole` | | 500 molecules | 2Gi / 4Gi | 5Gi |
+| DinoBloom | `/models/dinobloom` | `s` | 128 images | 1Gi / 2Gi | 10Gi |
+| Nicheformer | `/models/nicheformer` | | 16 cells, embedded 4 at a time | 1.25Gi / 3Gi | 5Gi |
 
 - **CPU.** Each worker reserves 1 CPU and uses up to 2.
 - **RAM.** A worker reserves what its model takes loaded and idle, and may use up to its limit while it handles a request. Requests above the per-request maximum get an error (HTTP 400), as do uploads above 2 MB (HTTP 413).
@@ -94,10 +94,10 @@ kubectl -n chc port-forward svc/vhmodels-head 8265:8265 8000:8000
 ```
 
 Then, in another terminal, use [Ray Serve](../docs/ray.md#ray-serve) with
-Serve URL `localhost:8000`:
+Serve URL `localhost:8000/models`:
 
 ```bash
-curl -F input=@examples/mole/data/examples_molecules.tsv localhost:8000/mole/predict/files
+curl -F input=@examples/mole/data/examples_molecules.tsv localhost:8000/models/mole/predict/files
 ```
 
 The dashboard is at <http://localhost:8265>: logs, actors and Serve apps. It
@@ -160,17 +160,17 @@ kubectl -n chc apply -f k8s/ingress.yaml
 ```
 
 Clients on campus or VPN then use Serve URL
-`https://vhmodels.helmholtz-munich.de/vhmodels`, without kubectl:
+`https://vhmodels.helmholtz-munich.de/models`, without kubectl:
 
 ```bash
-curl -F input=@examples/mole/data/examples_molecules.tsv https://vhmodels.helmholtz-munich.de/vhmodels/mole/predict/files
+curl -F input=@examples/mole/data/examples_molecules.tsv https://vhmodels.helmholtz-munich.de/models/mole/predict/files
 ```
 
 - **No authentication:** anyone on campus or VPN can send requests. Remove access with `kubectl -n chc delete -f k8s/ingress.yaml`.
 - **HTTPS only:** `http://` requests get no answer.
 - **Limits:** uploads up to 2 MB, requests up to 1 h, and each model's maximum per request ([Models](#models)).
 - **Idle apps** hold the first request until the model's worker has started.
-- **API docs** (`/<app>/docs`) work only through the port-forward.
+- **API docs:** `https://vhmodels.helmholtz-munich.de/models/<app>/docs`.
 
 ## Add a model
 
