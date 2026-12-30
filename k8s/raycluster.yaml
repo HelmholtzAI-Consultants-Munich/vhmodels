@@ -41,7 +41,8 @@ spec:
         labels:
           app.kubernetes.io/part-of: vhmodels-inference
       spec:
-        nodeSelector: &node {kubernetes.io/hostname: <node>}
+        nodeSelector:
+          node.kubernetes.io/instance-type: k8s.worker
         securityContext: &pod-security
           runAsNonRoot: true
           runAsUser: 1000
@@ -138,7 +139,8 @@ spec:
           labels:
             app.kubernetes.io/part-of: vhmodels-inference
         spec:
-          nodeSelector: *node
+          nodeSelector:
+            node.kubernetes.io/instance-type: k8s.worker
           securityContext: *pod-security
           containers:
             - name: ray-worker
@@ -167,7 +169,8 @@ spec:
       template:
         metadata: *worker-metadata
         spec:
-          nodeSelector: *node
+          nodeSelector:
+            node.kubernetes.io/instance-type: k8s.worker
           securityContext: *pod-security
           # Caches the DINOv2 code on the volume once, so torch.hub skips GitHub's
           # rate-limited API check.
@@ -227,7 +230,8 @@ spec:
       template:
         metadata: *worker-metadata
         spec:
-          nodeSelector: *node
+          nodeSelector:
+            node.kubernetes.io/instance-type: k8s.worker
           securityContext: *pod-security
           containers:
             - name: ray-worker

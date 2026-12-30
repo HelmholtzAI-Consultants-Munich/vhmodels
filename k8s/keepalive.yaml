@@ -17,7 +17,8 @@ spec:
         app.kubernetes.io/name: vhmodels-keepalive
         app.kubernetes.io/part-of: vhmodels-inference
     spec:
-      nodeSelector: {kubernetes.io/hostname: <node>}
+      nodeSelector:
+        node.kubernetes.io/instance-type: k8s.worker
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

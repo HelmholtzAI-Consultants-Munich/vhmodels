@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end test of the k8s service: per model, a request to its Serve app.
-# Usage: VHMODELS_NODE=<node> k8s/run.sh [MODEL ...]; KEEP=1 leaves it running.
+# Usage: k8s/run.sh [MODEL ...]; KEEP=1 leaves it running.
 # Details: "How to use" in k8s/README.md.
 set -euo pipefail
 
@@ -8,8 +8,6 @@ NS=${NS:-chc}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 CLUSTER=$HERE/raycluster.yaml
-# The node every pod runs on; the manifests name it <node>.
-: "${VHMODELS_NODE:?set VHMODELS_NODE to the node of the service, see k8s/README.md}"
 STAGE=$(mktemp -d)
 PIDS=()
 OWNED=()
@@ -54,14 +52,13 @@ test_spec() {
     esac
 }
 
-# Applies the manifests, with <node> filled in, and remembers the ones this run
-# created. The others belong to a service that was already running, which
-# cleanup keeps.
+# Applies the manifests and remembers the ones this run created. The others
+# belong to a service that was already running, which cleanup keeps.
 apply_manifests() {
     local f
     for f in "$@"; do
         kubectl -n "$NS" get -f "$f" >/dev/null 2>&1 || OWNED+=("$f")
-        sed "s/<node>/$VHMODELS_NODE/" "$f" | kubectl -n "$NS" apply -f -
+        kubectl -n "$NS" apply -f "$f"
     done
 }
 

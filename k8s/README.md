@@ -6,7 +6,8 @@ in namespace `chc`, as a
 cluster: a Ray head pod and, per model, a Ray worker pod started from the
 model's CPU image. A worker runs only while its model is in use: Ray's
 autoscaler starts it for a Serve request and stops it when idle. All pods run
-on one node, which keeps the images, so no worker waits for an image download.
+on the standard CPU node pool, and a small keepalive service keeps the images,
+so no worker waits for an image download.
 
 The dashboard needs the cluster's [Ray token](#setup-once) and is reached only
 through `kubectl port-forward`. Serve has no authentication; it is reached
@@ -47,12 +48,6 @@ kubectl auth whoami
 ```
 
 Put the `export` in `~/.zshrc`; `kubectl auth whoami` opens the browser login.
-The manifests name the service's node `<node>`; the commands below fill it in
-from `VHMODELS_NODE`, which the developer notes give. Put it in `~/.zshrc` too:
-
-```bash
-export VHMODELS_NODE=<the service's node>
-```
 
 **Secrets** in `chc` hold the tokens and the Serve certificate; the pods and
 the ingress read them when they start. They already exist; there is nothing
@@ -82,9 +77,7 @@ KEEP=1 k8s/run.sh
 starts when its model is first used:
 
 ```bash
-kubectl -n chc apply -f k8s/volumes.yaml -f k8s/serve.yaml
-sed "s/<node>/$VHMODELS_NODE/" k8s/raycluster.yaml | kubectl -n chc apply -f -
-sed "s/<node>/$VHMODELS_NODE/" k8s/keepalive.yaml | kubectl -n chc apply -f -
+kubectl -n chc apply -f k8s/volumes.yaml -f k8s/serve.yaml -f k8s/ingress.yaml -f k8s/raycluster.yaml -f k8s/keepalive.yaml
 ```
 
 **Use a running service.** Open the tunnels in one terminal and leave it open:
@@ -129,8 +122,7 @@ pin.
 
 ```bash
 k8s/pin-images.sh
-sed "s/<node>/$VHMODELS_NODE/" k8s/raycluster.yaml | kubectl -n chc apply -f -
-sed "s/<node>/$VHMODELS_NODE/" k8s/keepalive.yaml | kubectl -n chc apply -f -
+kubectl -n chc apply -f k8s/raycluster.yaml -f k8s/keepalive.yaml
 ```
 
 **Watch the cluster.** Worker pods carry the label
